@@ -84,6 +84,25 @@ class FeatureExtractionTests(SimpleTestCase):
         for image in (big, rgba, blank):
             self.assertEqual(fe.extract_features(png_bytes(image)).shape, (fe.N_FEATURES,))
 
+    def test_cluttered_background_is_segmented_around_the_center_item(self):
+        # fond en dégradé coloré + objet rouge au centre : le masque doit suivre l'objet, pas le décor
+        yy, xx = np.mgrid[0:160, 0:160]
+        background = np.stack([xx * 1.5, yy * 1.5, 120 + 40 * np.sin(xx / 9.0)], axis=2).clip(0, 255).astype(np.uint8)
+        background[55:105, 60:100] = (205, 35, 35)
+        mask, info = fe.segment(background)
+        item = np.zeros((160, 160), bool)
+        item[55:105, 60:100] = True
+        self.assertEqual(info["background"], "cluttered")
+        self.assertFalse(info["fallback"])
+        self.assertGreater((mask & item).sum() / item.sum(), 0.85)      # l'objet est bien couvert
+        self.assertLess((mask & ~item).sum() / (~item).sum(), 0.15)     # le décor est écarté
+
+    def test_uniform_background_keeps_the_simple_method(self):
+        img = Image.new("RGB", (60, 80), (240, 240, 240))
+        ImageDraw.Draw(img).rectangle([15, 15, 45, 65], fill=(20, 20, 20))
+        mask, info = fe.segment(fe.load_rgb(png_bytes(img)))
+        self.assertEqual((info["background"], info["fallback"]), ("uniform", False))
+
     def test_color_features_ignore_the_background(self):
         # même vêtement noir sur fond blanc ou fond gris clair : la couleur mesurée reste « noire »
         for bg in ((255, 255, 255), (225, 225, 225)):
@@ -133,10 +152,19 @@ class TrainPredictTests(SimpleTestCase):
         img = draw_item("Jeans", COLORS["Blue"], random.Random(99))
         result = predict.predict_image(png_bytes(img), model_path=self.model_path)
         self.assertEqual({"item_type", "category", "color", "style", "confidence", "color_confidence",
-                          "style_confidence", "alternatives"}, set(result))
+                          "style_confidence", "alternatives", "warnings"}, set(result))
         self.assertEqual((result["item_type"], result["category"], result["color"]), ("Jean", "Bas", "Bleu"))
         self.assertEqual(len(result["alternatives"]), 3)
         self.assertAlmostEqual(sum(a["confidence"] for a in result["alternatives"]), 1.0, delta=0.01)
+
+    def test_predict_warns_about_cluttered_background_only(self):
+        clean = draw_item("Tshirts", COLORS["Red"], random.Random(7))
+        self.assertEqual(predict.predict_image(png_bytes(clean), model_path=self.model_path)["warnings"], [])
+        yy, xx = np.mgrid[0:160, 0:160]
+        busy = np.stack([xx * 1.5, yy * 1.5, 120 + 40 * np.sin(xx / 9.0)], axis=2).clip(0, 255).astype(np.uint8)
+        busy[55:105, 60:100] = (205, 35, 35)
+        result = predict.predict_image(png_bytes(Image.fromarray(busy)), model_path=self.model_path)
+        self.assertTrue(result["warnings"])
 
     def test_django_classifier_uses_the_new_model(self):
         from closet import classifier

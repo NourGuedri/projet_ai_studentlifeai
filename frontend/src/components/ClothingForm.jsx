@@ -106,6 +106,7 @@ export default function ClothingForm({ options, item, onSaved, onCancel }) {
               </span>
             </div>
           )}
+          {ai?.warnings?.length > 0 && <div className="sm:col-span-2"><Alert tone="info">{ai.warnings.join(" ")}</Alert></div>}
           {notice && <div className="sm:col-span-2"><Alert tone="info">{notice}</Alert></div>}
 
           <Field label="Type de vêtement">

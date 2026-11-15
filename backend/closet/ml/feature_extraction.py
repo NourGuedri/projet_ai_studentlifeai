@@ -3,8 +3,9 @@
 Les algorithmes du cours (SVC, KNN, arbres, Random Forest, XGBoost) travaillent sur un tableau de
 nombres, pas sur une image. Chaque photo est donc transformée en un vecteur de 554 valeurs :
 
-    1. Prétraitement : transparence -> fond blanc, réduction, détection du fond, recadrage sur le
-       vêtement, redimensionnement 64 x 80 (la taille des images du dataset).
+    1. Prétraitement : transparence -> fond blanc, réduction, isolement du vêtement (écart au fond si le
+       fond est uni, sinon k-means centré sur le vêtement), recadrage, redimensionnement 64 x 80
+       (la taille des images du dataset).
     2. HOG (432)     : contours et orientations, pour reconnaître la forme (pantalon, robe, chemise...).
     3. Couleur (27)  : histogramme de teinte, proportions noir/blanc/gris, moyennes en HSV et Lab,
                        calculés UNIQUEMENT sur les pixels du vêtement (pas sur le fond).
@@ -17,9 +18,10 @@ import numpy as np
 from PIL import Image
 from scipy import ndimage
 from skimage.color import rgb2gray, rgb2hsv, rgb2lab
+from sklearn.cluster import KMeans
 from skimage.feature import hog, local_binary_pattern
 
-FEATURE_VERSION = "v1"
+FEATURE_VERSION = "v2"
 
 CANON_W, CANON_H = 64, 80            # taille canonique (portrait, comme le dataset)
 MAX_SIDE = 160                       # les grandes photos sont réduites d'abord
@@ -54,21 +56,68 @@ def load_rgb(file) -> np.ndarray:
     return np.asarray(img, dtype=np.uint8)
 
 
-def foreground_mask(rgb: np.ndarray) -> np.ndarray:
-    """Masque du vêtement : tout ce qui diffère nettement de la couleur du fond (estimée sur les bords)."""
+def _border_distance(rgb):
+    """Écart de chaque pixel à la couleur du fond, estimée sur le cadre de l'image."""
     border = np.concatenate([rgb[:2].reshape(-1, 3), rgb[-2:].reshape(-1, 3),
                              rgb[:, :2].reshape(-1, 3), rgb[:, -2:].reshape(-1, 3)])
     background = np.median(border, axis=0)
-    distance = np.sqrt(((rgb.astype(np.float32) - background) ** 2).sum(axis=2))
-    mask = distance > BG_DISTANCE
-    mask = ndimage.binary_opening(mask, iterations=1)
-    mask = ndimage.binary_fill_holes(mask)
+    own = np.sqrt(((border.astype(np.float32) - background) ** 2).sum(axis=1))
+    full = np.sqrt(((rgb.astype(np.float32) - background) ** 2).sum(axis=2))
+    return full, float((own < BG_DISTANCE).mean())
+
+
+def _clean(mask):
+    return ndimage.binary_fill_holes(ndimage.binary_opening(mask, iterations=1))
+
+
+def _center_cluster_mask(rgb):
+    """Fond chargé (jardin, décor, personne) : on regroupe les pixels par couleur (k-means dans l'espace Lab)
+    et on garde la couleur dominante au CENTRE de l'image, là où se trouve le vêtement."""
+    h, w = rgb.shape[:2]
+    scale = 64 / max(h, w)
+    sh, sw = max(8, round(h * scale)), max(8, round(w * scale))
+    small = np.asarray(Image.fromarray(rgb).resize((sw, sh), Image.Resampling.BILINEAR))
+    lab = rgb2lab(small / 255.0).reshape(-1, 3)
+    kmeans = KMeans(n_clusters=5, n_init=3, random_state=0).fit(lab)
+    labels = kmeans.labels_.reshape(sh, sw)
+    centers = kmeans.cluster_centers_
+
+    box = labels[int(sh * .3):int(sh * .7), int(sw * .3):int(sw * .7)]
+    counts = np.bincount(box.ravel(), minlength=5) / box.size
+    main = int(counts.argmax())
+    keep = [k for k in range(5)
+            if k == main or counts[k] >= 0.25 or np.linalg.norm(centers[k] - centers[main]) < 18]
+    small_mask = _clean(np.isin(labels, keep))
+
+    # on garde la zone connectée qui recouvre le plus le centre de l'image
+    zones, n = ndimage.label(small_mask)
+    if n:
+        centre_zone = zones[int(sh * .3):int(sh * .7), int(sw * .3):int(sw * .7)]
+        sizes = np.bincount(centre_zone.ravel(), minlength=n + 1)
+        sizes[0] = 0
+        small_mask = zones == sizes.argmax()
+    big = Image.fromarray((small_mask * 255).astype(np.uint8)).resize((w, h), Image.Resampling.BILINEAR)
+    return np.asarray(big) > 127
+
+
+def segment(rgb: np.ndarray):
+    """Retourne (masque du vêtement, infos de qualité).
+    Fond uni (cas du dataset) : écart à la couleur du fond. Fond chargé : k-means centré sur le vêtement."""
+    distance, uniform_share = _border_distance(rgb)
+    uniform = uniform_share >= 0.9
+    mask = _clean(distance > BG_DISTANCE) if uniform else _center_cluster_mask(rgb)
     fraction = mask.mean()
-    if fraction < 0.03 or fraction > 0.92:   # fond non uniforme ou vêtement blanc sur fond blanc
+    fallback = fraction < 0.03 or fraction > 0.92          # vêtement blanc sur fond blanc, photo sans fond...
+    if fallback:
         h, w = mask.shape
         mask = np.zeros_like(mask)
         mask[int(h * .15):int(h * .85), int(w * .15):int(w * .85)] = True
-    return mask
+    return mask, {"background": "uniform" if uniform else "cluttered", "fallback": bool(fallback),
+                  "foreground_share": float(fraction)}
+
+
+def foreground_mask(rgb: np.ndarray) -> np.ndarray:
+    return segment(rgb)[0]
 
 
 def _crop_and_resize(rgb, mask):
@@ -125,14 +174,20 @@ def texture_features(gray: np.ndarray, mask: np.ndarray) -> np.ndarray:
     return np.concatenate([hist, [magnitude.mean(), magnitude.std()]])               # 12
 
 
-def extract_features(file) -> np.ndarray:
-    """Photo -> vecteur de N_FEATURES (554) valeurs (float32)."""
+def extract_with_quality(file):
+    """Photo -> (vecteur de N_FEATURES valeurs, infos sur la qualité de la photo)."""
     rgb = load_rgb(file)
-    canon, mask, aspect, fill, share = _crop_and_resize(rgb, foreground_mask(rgb))
+    mask, info = segment(rgb)
+    canon, mask, aspect, fill, share = _crop_and_resize(rgb, mask)
     gray = rgb2gray(canon / 255.0)
     vector = np.concatenate([hog_features(gray), color_features(canon, mask),
                              shape_features(mask, aspect, fill, share), texture_features(gray, mask)])
-    return vector.astype(np.float32)
+    return vector.astype(np.float32), info
+
+
+def extract_features(file) -> np.ndarray:
+    """Photo -> vecteur de N_FEATURES (554) valeurs (float32)."""
+    return extract_with_quality(file)[0]
 
 
 def extract_many(paths, n_jobs=-1) -> np.ndarray:

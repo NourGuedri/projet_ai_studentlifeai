@@ -9,10 +9,10 @@ import joblib
 import numpy as np
 
 try:
-    from .feature_extraction import FEATURE_GROUPS, FEATURE_VERSION, N_FEATURES, extract_features
+    from .feature_extraction import FEATURE_GROUPS, FEATURE_VERSION, N_FEATURES, extract_with_quality
     from .labels import ARTICLE_FR, ARTICLE_TO_CATEGORY, COLOR_FR, STYLE_FR
 except ImportError:
-    from feature_extraction import FEATURE_GROUPS, FEATURE_VERSION, N_FEATURES, extract_features
+    from feature_extraction import FEATURE_GROUPS, FEATURE_VERSION, N_FEATURES, extract_with_quality
     from labels import ARTICLE_FR, ARTICLE_TO_CATEGORY, COLOR_FR, STYLE_FR
 
 MODEL_PATH = Path(__file__).parent / "models" / "clothing_classifier.joblib"
@@ -51,7 +51,14 @@ def _columns(groups):
 def predict_image(file, model_path=None) -> dict:
     """file : chemin ou fichier ouvert. Retourne type / catégorie / couleur / style (en français) + confiances."""
     bundle = load_bundle(model_path)
-    vector = extract_features(file).reshape(1, -1)
+    vector, quality = extract_with_quality(file)
+    vector = vector.reshape(1, -1)
+    warnings = []
+    if quality["fallback"]:
+        warnings.append("Le vêtement n'a pas pu être isolé du fond : recadrez la photo sur le vêtement.")
+    elif quality["background"] == "cluttered":
+        warnings.append("Le fond de la photo est chargé : pour un meilleur résultat, photographiez le vêtement "
+                        "seul, sur un fond uni.")
     out = {}
     for target, entry in bundle["targets"].items():
         probs = _probabilities(entry["pipeline"], vector[:, _columns(entry["groups"])])
@@ -73,6 +80,7 @@ def predict_image(file, model_path=None) -> dict:
         "style_confidence": round(float(style_probs.max()), 3),
         "alternatives": [{"item_type": ARTICLE_FR.get(classes[i], classes[i]), "confidence": round(float(probs[i]), 3)}
                          for i in top],
+        "warnings": warnings,
     }
 
 

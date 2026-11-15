@@ -194,6 +194,13 @@ class ClosetApiTests(APITestCase):
         with patch.dict(sys.modules, {"closet.ml.predict": fake_predict}):
             self.assertTrue(classifier.analyze(png())["uncertain"])
 
+    def test_classifier_marks_result_uncertain_when_photo_has_warnings(self):
+        sure_but_warned = {"item_type": "Jean", "category": "Bas", "color": "Bleu", "style": "Casual",
+                           "confidence": 0.97, "color_confidence": 0.9, "warnings": ["Fond chargé."]}
+        fake_predict = SimpleNamespace(model_available=lambda: True, predict_image=lambda f: dict(sure_but_warned))
+        with patch.dict(sys.modules, {"closet.ml.predict": fake_predict}):
+            self.assertTrue(classifier.analyze(png())["uncertain"])
+
     # ---- tenue du jour
     def test_outfit_uses_weather_and_wardrobe(self):
         for t, c, color in [("T-shirt", "Haut", "Blanc"), ("Jean", "Bas", "Bleu"),
