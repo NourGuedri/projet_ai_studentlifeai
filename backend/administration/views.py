@@ -18,6 +18,7 @@ from learning.models import Course, Enrollment, Formation, Quiz, QuizAttempt
 from notifications.services import notify, notify_many
 
 from .models import Report
+from .rules import require_enough_reports
 from .serializers import (
     AdminFormationSerializer,
     AdminUserCreateSerializer,
@@ -106,6 +107,7 @@ class AdminFormationViewSet(AdminOnly, mixins.ListModelMixin, mixins.DestroyMode
         return qs
 
     def perform_destroy(self, instance):
+        require_enough_reports("formation", instance.pk, "supprimer")
         teacher, title = instance.teacher, instance.title
         instance.delete()
         notify(teacher, "Formation supprimée", f"Votre formation « {title} » a été supprimée par un administrateur.", "/dashboard", "warning")
@@ -113,6 +115,7 @@ class AdminFormationViewSet(AdminOnly, mixins.ListModelMixin, mixins.DestroyMode
     @action(detail=True, methods=["post"])
     def unpublish(self, request, pk=None):
         formation = self.get_object()
+        require_enough_reports("formation", formation.pk, "dépublier")
         formation.is_published = False
         formation.save(update_fields=["is_published"])
         reason = str(request.data.get("reason", "")).strip()[:500]
@@ -159,6 +162,7 @@ class AdminReportViewSet(AdminOnly, mixins.ListModelMixin, mixins.RetrieveModelM
                 raise ValidationError("Ce contenu n'existe plus.")
             if act == "unpublish" and report.target_type != "formation":
                 raise ValidationError("Seule une formation peut être dépubliée ; supprimez le quiz à la place.")
+            require_enough_reports(report.target_type, report.target_id, "dépublier" if act == "unpublish" else "supprimer")
             owner, link = target_owner(target), target_link(report, target)
             if act == "unpublish":
                 target.is_published = False

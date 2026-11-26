@@ -1,5 +1,5 @@
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
 from learning.models import Enrollment, Formation, Quiz, QuizAttempt
@@ -119,6 +119,7 @@ class UserManagementTests(AdminTestCase):
         self.assertEqual(r.status_code, 401)
 
 
+@override_settings(REPORT_MIN_REPORTS=1)
 class ReportTests(AdminTestCase):
     def setUp(self):
         super().setUp()
@@ -206,6 +207,7 @@ class ReportTests(AdminTestCase):
         self.assertEqual(self.client.get("/api/admin/reports/?status=resolved").json()["count"], 0)
 
 
+@override_settings(REPORT_MIN_REPORTS=1)
 class FormationModerationTests(AdminTestCase):
     def setUp(self):
         super().setUp()
@@ -218,6 +220,7 @@ class FormationModerationTests(AdminTestCase):
         self.assertEqual(self.client.get("/api/admin/formations/?published=0").json()["count"], 0)
 
     def test_unpublish_and_delete_notify_the_teacher(self):
+        Report.objects.create(reporter=self.student, target_type="formation", target_id=self.formation.id, target_title="Django")
         r = self.client.post(f"/api/admin/formations/{self.formation.id}/unpublish/", {"reason": "Hors sujet"}, format="json")
         self.assertEqual(r.status_code, 200)
         self.assertFalse(Formation.objects.get(pk=self.formation.pk).is_published)
@@ -272,3 +275,143 @@ class StatsAndAnnouncementTests(AdminTestCase):
         self.assertEqual(Notification.objects.get(title="Hello", user=self.teacher).link, "")
         self.assertEqual(self.client.post("/api/admin/announcements/", {"title": ""}, format="json").status_code, 400)
         self.assertEqual(self.client.post("/api/admin/announcements/", {"title": "x", "audience": "ghosts"}, format="json").status_code, 400)
+
+
+class ReportThresholdTests(AdminTestCase):
+    """A formation or quiz is only removed once MORE THAN HALF of its participants reported it
+    (never fewer than REPORT_MIN_REPORTS, 2 by default)."""
+
+    def setUp(self):
+        super().setUp()
+        self.formation = Formation.objects.create(teacher=self.teacher, title="Cours signalé", is_published=True)
+        self.quiz = Quiz.objects.create(owner=self.teacher, formation=self.formation, title="Quiz signalé")
+        self.n = 0
+
+    def students(self, count, formation=None, enroll=True):
+        """`count` new students, enrolled in the formation by default."""
+        out = []
+        for _ in range(count):
+            self.n += 1
+            u = make(f"p{self.n}@example.com")
+            if enroll:
+                Enrollment.objects.create(user=u, formation=formation or self.formation)
+            out.append(u)
+        return out
+
+    def report(self, user, target_type="formation", target_id=None):
+        return Report.objects.create(
+            reporter=user, target_type=target_type, target_title="x", reason="spam",
+            target_id=target_id or (self.formation.id if target_type == "formation" else self.quiz.id),
+        )
+
+    def resolve(self, report, **body):
+        return self.client.post(f"/api/admin/reports/{report.id}/resolve/", {"status": "resolved", **body}, format="json")
+
+    def test_needs_more_than_half_of_the_participants(self):
+        people = self.students(10)                       # 10 participants -> 6 reports needed
+        reports = [self.report(u) for u in people[:5]]
+        r = self.resolve(reports[0], action="unpublish")
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("5 signalement", str(r.json()))
+        self.assertIn("au moins 6", str(r.json()))
+        self.assertIn("10 inscrit", str(r.json()))
+        self.assertTrue(Formation.objects.get(pk=self.formation.pk).is_published)
+        reports.append(self.report(people[5]))           # 6 of 10: a majority
+        self.assertEqual(self.resolve(reports[0], action="unpublish", note="Spam").status_code, 200)
+        self.assertFalse(Formation.objects.get(pk=self.formation.pk).is_published)
+
+    def test_exactly_half_is_not_enough(self):
+        people = self.students(4)                        # 4 participants -> 3 needed (2 is exactly half)
+        reports = [self.report(u) for u in people[:2]]
+        self.assertEqual(self.resolve(reports[0], action="delete").status_code, 400)
+        self.report(people[2])
+        self.assertEqual(self.resolve(reports[0], action="delete").status_code, 200)
+        self.assertFalse(Formation.objects.filter(pk=self.formation.pk).exists())
+
+    def test_each_course_has_its_own_threshold(self):
+        small = Formation.objects.create(teacher=self.teacher, title="Petit cours", is_published=True)
+        big_people, small_people = self.students(20), self.students(3, small)   # needs 11 vs 2
+        big_reports = [self.report(u) for u in big_people[:10]]
+        small_reports = [self.report(u, target_id=small.id) for u in small_people[:2]]
+        self.assertEqual(self.resolve(small_reports[0], action="unpublish").status_code, 200)
+        self.assertEqual(self.resolve(big_reports[0], action="unpublish").status_code, 400)
+        self.assertTrue(Formation.objects.get(pk=self.formation.pk).is_published)
+
+    def test_minimum_applies_to_tiny_or_empty_courses(self):
+        one = self.report(self.student)                  # 0 participants -> still 2 reports minimum
+        self.assertEqual(self.resolve(one, action="delete").status_code, 400)
+        self.assertIn("au moins 2", str(self.resolve(one, action="delete").json()))
+        self.report(make("second@example.com"))
+        self.assertEqual(self.resolve(one, action="delete").status_code, 200)
+
+    @override_settings(REPORT_MIN_REPORTS=1)
+    def test_minimum_is_configurable(self):
+        one = self.report(self.student)
+        self.assertEqual(self.resolve(one, action="unpublish").status_code, 200)
+
+    def test_default_minimum_is_two(self):
+        from django.conf import settings
+        self.assertEqual(settings.REPORT_MIN_REPORTS, 2)
+
+    def test_closing_or_dismissing_without_touching_the_content_is_always_possible(self):
+        report = self.report(self.student)
+        self.assertEqual(self.resolve(report, action="none", note="Vérifié, rien à faire").status_code, 200)
+        other = self.report(make("other@example.com"))
+        r = self.client.post(f"/api/admin/reports/{other.id}/resolve/", {"status": "dismissed"}, format="json")
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(Formation.objects.filter(pk=self.formation.pk, is_published=True).exists())
+
+    def test_majority_settles_all_the_reports_and_notifies_the_teacher(self):
+        people = self.students(4)
+        reports = [self.report(u) for u in people[:3]]
+        self.assertEqual(self.resolve(reports[0], action="unpublish").status_code, 200)
+        self.assertFalse(Report.objects.filter(status="open").exists())
+        self.assertTrue(Notification.objects.filter(user=self.teacher, title="Contenu dépublié").exists())
+
+    def test_only_open_reports_count(self):
+        people = self.students(4)                        # 3 needed
+        reports = [self.report(u) for u in people[:3]]
+        self.client.post(f"/api/admin/reports/{reports[1].id}/resolve/", {"status": "dismissed"}, format="json")
+        self.assertEqual(self.resolve(reports[0], action="unpublish").status_code, 400)
+
+    def test_reports_on_other_content_do_not_count(self):
+        people = self.students(4)
+        reports = [self.report(u) for u in people[:2]]
+        self.report(people[2], "quiz")                   # a report on the quiz is not a report on the formation
+        self.assertEqual(self.resolve(reports[0], action="unpublish").status_code, 400)
+
+    def test_quiz_uses_the_participants_of_its_formation(self):
+        people = self.students(6)                        # 6 participants -> 4 reports
+        reports = [self.report(u, "quiz") for u in people[:3]]
+        self.assertEqual(self.resolve(reports[0], action="delete").status_code, 400)
+        self.assertTrue(Quiz.objects.filter(pk=self.quiz.pk).exists())
+        reports.append(self.report(people[3], "quiz"))
+        self.assertEqual(self.resolve(reports[0], action="delete").status_code, 200)
+        self.assertFalse(Quiz.objects.filter(pk=self.quiz.pk).exists())
+
+    def test_formation_moderation_tab_follows_the_same_rule(self):
+        people = self.students(4)                        # 3 needed
+        url = f"/api/admin/formations/{self.formation.id}/"
+        self.assertEqual(self.client.post(url + "unpublish/", {}, format="json").status_code, 400)
+        self.assertEqual(self.client.delete(url).status_code, 400)
+        for u in people[:2]:
+            self.report(u)
+        self.assertEqual(self.client.delete(url).status_code, 400)
+        self.report(people[2])
+        self.assertEqual(self.client.post(url + "unpublish/", {"reason": "Spam"}, format="json").status_code, 200)
+        self.assertEqual(self.client.delete(url).status_code, 204)
+
+    def test_api_exposes_the_counters_for_the_interface(self):
+        people = self.students(10)
+        self.report(people[0])
+        self.report(people[1])
+        row = self.client.get("/api/admin/reports/").json()["results"][0]
+        self.assertEqual((row["open_reports_on_target"], row["participants"], row["report_threshold"]), (2, 10, 6))
+        formation = self.client.get("/api/admin/formations/").json()["results"][0]
+        self.assertEqual((formation["open_reports"], formation["enrollments_count"], formation["report_threshold"]), (2, 10, 6))
+
+    def test_students_still_cannot_use_the_moderation_endpoints(self):
+        report = self.report(self.student)
+        self.client.force_authenticate(self.student)
+        self.assertEqual(self.resolve(report, action="delete").status_code, 403)
+        self.assertEqual(self.client.delete(f"/api/admin/formations/{self.formation.id}/").status_code, 403)

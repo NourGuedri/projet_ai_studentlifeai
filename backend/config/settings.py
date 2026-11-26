@@ -115,6 +115,10 @@ CORS_ALLOWED_ORIGINS = os.getenv(
 # Largest file a teacher can attach to a lesson (videos included), in megabytes.
 MAX_UPLOAD_MB = int(os.getenv("MAX_UPLOAD_MB", "300"))
 
+# An administrator can only unpublish/delete a formation (or its quiz) once MORE THAN HALF of its
+# participants reported it, and never with fewer than this many reports. See administration/rules.py.
+REPORT_MIN_REPORTS = int(os.getenv("REPORT_MIN_REPORTS", "2"))
+
 # Password recovery. By default the e-mail is printed in the runserver terminal (no SMTP needed).
 FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:3000")
 PASSWORD_RESET_TIMEOUT = 3600  # reset links are valid for 1 hour

@@ -48,6 +48,8 @@ New API (all under `/api/`, JWT required):
 | `admin/users/` (list, create, PATCH role/active, DELETE) | admin | user and role management |
 | `admin/formations/` (+ `<id>/unpublish/`, DELETE) | admin | moderation of formations |
 | `admin/reports/` (+ `<id>/resolve/`) | admin | handle reports (dismiss, unpublish, delete) |
+
+**Moderation rule:** a report never deletes anything by itself. An administrator can only unpublish or delete a formation (or one of its quizzes) once **more than half of the formation's participants** (enrolled students) reported it, and never with fewer than `REPORT_MIN_REPORTS` reports (default **2**, set it in `backend/.env`). Example: 10 participants → 6 reports needed; 3 participants → 2; a formation with no participant → 2. Closing a report without touching the content, or dismissing it, is always possible. The rule applies both to the reports list and to the formations moderation tab.
 | `admin/announcements/` (POST) | admin | notify everybody or one role |
 
 Create the first administrator with `python manage.py createsuperuser` (it gets the `admin` role), then manage everybody else from **Administration** in the sidebar.

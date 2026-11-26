@@ -15,6 +15,8 @@ function ReportCard({ report, onDone, onError }) {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const isOpen = report.status === "open";
+  const count = report.open_reports_on_target, needed = report.report_threshold;
+  const canAct = count >= needed;
 
   async function resolve(status) {
     const verb = action === "delete" ? "supprimer ce contenu" : action === "unpublish" ? "dépublier cette formation" : "";
@@ -36,6 +38,7 @@ function ReportCard({ report, onDone, onError }) {
             <p className="font-medium">{report.target_title}</p>
             {!report.target_exists && <Badge tone="red">Supprimé</Badge>}
             {report.target_exists && report.target_published === false && <Badge tone="slate">Non publié</Badge>}
+            {isOpen && report.target_exists && <Badge tone={canAct ? "red" : "amber"}>{count}/{needed} signalement(s)</Badge>}
           </div>
           <p className="mt-1 text-sm text-slate-600">
             <span className="font-medium">{report.reason_label}</span> · signalé par {report.reporter_name} · {fmtDateTime(report.created_at)}
@@ -59,10 +62,16 @@ function ReportCard({ report, onDone, onError }) {
           <Field label="Action sur le contenu">
             <Select value={action} onChange={(e) => setAction(e.target.value)} disabled={!report.target_exists}>
               <option value="none">Aucune action</option>
-              {report.target_type === "formation" && <option value="unpublish">Dépublier la formation</option>}
-              <option value="delete">Supprimer le contenu</option>
+              {report.target_type === "formation" && <option value="unpublish" disabled={!canAct}>Dépublier la formation</option>}
+              <option value="delete" disabled={!canAct}>Supprimer le contenu</option>
             </Select>
           </Field>
+          {report.target_exists && !canAct && (
+            <p className="text-sm text-amber-700">
+              Pour éviter les abus, un contenu ne peut être dépublié ou supprimé que si plus de la moitié de ses {report.participants} inscrit(s) l'ont signalé :
+              il faut {needed} signalement(s) ouvert(s) et il y en a {count}. Vous pouvez seulement le traiter sans action ou rejeter le signalement.
+            </p>
+          )}
           <Field label="Note (visible par l'auteur en cas d'action)">
             <Textarea value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
           </Field>
@@ -155,6 +164,9 @@ function Formations() {
       <div className="mb-4 space-y-2"><Alert>{error}</Alert><Alert tone="success">{notice}</Alert></div>
       {!data ? <Loading /> : data.results.length === 0 ? <EmptyState title="Aucune formation" /> : (
         <>
+          <p className="mb-3 text-sm text-slate-600">
+            Une formation ne peut être dépubliée ou supprimée que si plus de la moitié de ses inscrits l'ont signalée (le nombre nécessaire est indiqué sur chaque formation).
+          </p>
           <ul className="space-y-3">
             {data.results.map((f) => (
               <li key={f.id}>
@@ -163,15 +175,15 @@ function Formations() {
                     <div className="flex flex-wrap items-center gap-2">
                       <p className="font-medium">{f.title}</p>
                       <Badge tone={f.is_published ? "green" : "slate"}>{f.is_published ? "Publiée" : "Brouillon"}</Badge>
-                      {f.open_reports > 0 && <Badge tone="red">{f.open_reports} signalement(s)</Badge>}
+                      {f.open_reports > 0 && <Badge tone={f.open_reports >= f.report_threshold ? "red" : "amber"}>{f.open_reports}/{f.report_threshold} signalement(s)</Badge>}
                     </div>
                     <p className="text-sm text-slate-600">{f.teacher_name} · {label(LEVELS, f.level)}{f.category ? ` · ${f.category}` : ""}</p>
                     <p className="text-xs text-slate-500">{f.lessons_count} leçon(s) · {f.enrollments_count} inscrit(s)</p>
                   </div>
                   <div className="flex flex-wrap gap-2">
                     {f.is_published && <Link href={`/learning/formations/${f.id}`} className="inline-flex items-center rounded-lg border border-brand-200 bg-white px-3 py-1.5 text-sm font-medium text-brand-700 hover:bg-brand-50">Voir</Link>}
-                    {f.is_published && <Button variant="secondary" size="sm" onClick={() => unpublish(f)}>Dépublier</Button>}
-                    <Button variant="danger" size="sm" onClick={() => remove(f)}>Supprimer</Button>
+                    {f.is_published && <Button variant="secondary" size="sm" disabled={f.open_reports < f.report_threshold} title={f.open_reports < f.report_threshold ? `Il faut ${f.report_threshold} signalement(s) ouvert(s) : plus de la moitié des ${f.enrollments_count} inscrit(s)` : undefined} onClick={() => unpublish(f)}>Dépublier</Button>}
+                    <Button variant="danger" size="sm" disabled={f.open_reports < f.report_threshold} title={f.open_reports < f.report_threshold ? `Il faut ${f.report_threshold} signalement(s) ouvert(s) : plus de la moitié des ${f.enrollments_count} inscrit(s)` : undefined} onClick={() => remove(f)}>Supprimer</Button>
                   </div>
                 </Card>
               </li>

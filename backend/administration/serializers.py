@@ -5,6 +5,7 @@ from rest_framework import serializers
 from learning.models import Formation
 
 from .models import Report
+from .rules import open_report_count, participants, required_for, required_reports
 from .targets import get_target, target_owner
 
 User = get_user_model()
@@ -83,13 +84,17 @@ class AdminFormationSerializer(serializers.ModelSerializer):
     lessons_count = serializers.IntegerField(read_only=True)
     enrollments_count = serializers.IntegerField(read_only=True)
     open_reports = serializers.IntegerField(read_only=True)
+    report_threshold = serializers.SerializerMethodField()
 
     class Meta:
         model = Formation
         fields = (
             "id", "title", "category", "level", "is_published", "created_at",
-            "teacher_name", "teacher_email", "lessons_count", "enrollments_count", "open_reports",
+            "teacher_name", "teacher_email", "lessons_count", "enrollments_count", "open_reports", "report_threshold",
         )
+
+    def get_report_threshold(self, obj):
+        return required_for(obj.enrollments_count)  # more than half of the participants (see rules.py)
 
     def get_teacher_name(self, obj):
         return display_name(obj.teacher)
@@ -125,14 +130,26 @@ class ReportSerializer(serializers.ModelSerializer):
     target_exists = serializers.SerializerMethodField()
     target_published = serializers.SerializerMethodField()
     owner_name = serializers.SerializerMethodField()
+    open_reports_on_target = serializers.SerializerMethodField()
+    participants = serializers.SerializerMethodField()
+    report_threshold = serializers.SerializerMethodField()
 
     class Meta:
         model = Report
         fields = (
             "id", "target_type", "target_id", "target_title", "reason", "reason_label", "details", "status",
             "resolution_note", "created_at", "handled_at", "handled_by_name", "reporter_name", "reporter_email",
-            "target_exists", "target_published", "owner_name",
+            "target_exists", "target_published", "owner_name", "open_reports_on_target", "participants", "report_threshold",
         )
+
+    def get_open_reports_on_target(self, obj):
+        return open_report_count(obj.target_type, obj.target_id)
+
+    def get_participants(self, obj):
+        return participants(obj.target_type, obj.target_id)
+
+    def get_report_threshold(self, obj):
+        return required_reports(obj.target_type, obj.target_id)
 
     def _target(self, obj):
         cache = self.context.setdefault("_targets", {})
