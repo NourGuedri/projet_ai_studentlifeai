@@ -107,6 +107,11 @@ function StudentDashboard() {
         )}
         <Link href="/learning/formations" className={btnClass("secondary", "sm", "mt-4")}>Voir le catalogue</Link>
       </Card>
+            <Card>
+        <h2 className="text-lg font-semibold">Academic Performance</h2>
+        <p className="mt-3 text-sm text-slate-600">Prédisez votre note finale et vos chances de réussite à partir de données réelles d'étudiants.</p>
+        <Link href="/academic-performance" className={btnClass("secondary", "sm", "mt-4")}>Ouvrir le module</Link>
+      </Card>
     </div>
   );
 }

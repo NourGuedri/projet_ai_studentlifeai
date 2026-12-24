@@ -26,12 +26,12 @@ INSTALLED_APPS = [
     "accounts",
     "profiles",
     "learning",
-
     "notifications",
     "administration",
     "meetings",
     "mails",
     "closet",
+    "student_performance",
 ]
 
 MIDDLEWARE = [
