@@ -1,0 +1,9 @@
+modèle,Accuracy,Precision,Recall,F1
+Baseline (classe majoritaire),0.418,0.139,0.333,0.197
+Régression logistique (multinomiale),0.862,0.886,0.88,0.883
+SVM noyau linéaire,0.862,0.888,0.878,0.882
+SVM noyau polynomial,0.871,0.912,0.874,0.884
+SVM noyau RBF,0.877,0.901,0.893,0.894
+Arbre de décision (profondeur 4),0.908,0.94,0.92,0.921
+Random Forest,0.895,0.925,0.91,0.911
+XGBoost,0.883,0.905,0.901,0.902

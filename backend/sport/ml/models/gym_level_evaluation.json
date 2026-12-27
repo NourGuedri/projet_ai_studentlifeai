@@ -1,0 +1,119 @@
+{
+  "best": "Arbre de décision (profondeur 4)",
+  "holdout": [
+    {
+      "modèle": "Baseline (classe majoritaire)",
+      "Accuracy": 0.418,
+      "Precision": 0.139,
+      "Recall": 0.333,
+      "F1": 0.197
+    },
+    {
+      "modèle": "Régression logistique (multinomiale)",
+      "Accuracy": 0.862,
+      "Precision": 0.886,
+      "Recall": 0.88,
+      "F1": 0.883
+    },
+    {
+      "modèle": "SVM noyau linéaire",
+      "Accuracy": 0.862,
+      "Precision": 0.888,
+      "Recall": 0.878,
+      "F1": 0.882
+    },
+    {
+      "modèle": "SVM noyau polynomial",
+      "Accuracy": 0.871,
+      "Precision": 0.912,
+      "Recall": 0.874,
+      "F1": 0.884
+    },
+    {
+      "modèle": "SVM noyau RBF",
+      "Accuracy": 0.877,
+      "Precision": 0.901,
+      "Recall": 0.893,
+      "F1": 0.894
+    },
+    {
+      "modèle": "Arbre de décision (profondeur 4)",
+      "Accuracy": 0.908,
+      "Precision": 0.94,
+      "Recall": 0.92,
+      "F1": 0.921
+    },
+    {
+      "modèle": "Random Forest",
+      "Accuracy": 0.895,
+      "Precision": 0.925,
+      "Recall": 0.91,
+      "F1": 0.911
+    },
+    {
+      "modèle": "XGBoost",
+      "Accuracy": 0.883,
+      "Precision": 0.905,
+      "Recall": 0.901,
+      "F1": 0.902
+    }
+  ],
+  "kfold": [
+    {
+      "modèle": "Baseline (classe majoritaire)",
+      "Accuracy": 0.417,
+      "Precision": 0.139,
+      "Recall": 0.333,
+      "F1": 0.196
+    },
+    {
+      "modèle": "Régression logistique (multinomiale)",
+      "Accuracy": 0.872,
+      "Precision": 0.895,
+      "Recall": 0.887,
+      "F1": 0.89
+    },
+    {
+      "modèle": "SVM noyau linéaire",
+      "Accuracy": 0.872,
+      "Precision": 0.899,
+      "Recall": 0.886,
+      "F1": 0.89
+    },
+    {
+      "modèle": "SVM noyau polynomial",
+      "Accuracy": 0.865,
+      "Precision": 0.908,
+      "Recall": 0.869,
+      "F1": 0.879
+    },
+    {
+      "modèle": "SVM noyau RBF",
+      "Accuracy": 0.877,
+      "Precision": 0.907,
+      "Recall": 0.891,
+      "F1": 0.893
+    },
+    {
+      "modèle": "Arbre de décision (profondeur 4)",
+      "Accuracy": 0.903,
+      "Precision": 0.937,
+      "Recall": 0.917,
+      "F1": 0.918
+    },
+    {
+      "modèle": "Random Forest",
+      "Accuracy": 0.899,
+      "Precision": 0.93,
+      "Recall": 0.914,
+      "F1": 0.915
+    },
+    {
+      "modèle": "XGBoost",
+      "Accuracy": 0.896,
+      "Precision": 0.921,
+      "Recall": 0.912,
+      "F1": 0.913
+    }
+  ]
+}

@@ -1,0 +1,57 @@
+{
+  "trained_on": "2026-12-02",
+  "dataset": "Gym Members Exercise Dataset (Kaggle), 973 adhérents adultes de 18 à 59 ans",
+  "n_rows": 973,
+  "calories": {
+    "model": "Régression linéaire (matrice de conception)",
+    "features": [
+      "gender",
+      "age",
+      "weight_kg",
+      "height_m",
+      "minutes",
+      "experience",
+      "freq"
+    ],
+    "kfold_5": {
+      "modèle": "Régression linéaire (matrice de conception)",
+      "RMSE": 98.976,
+      "MAE": 81.521,
+      "MSE": 9796.153,
+      "MAPE": 9.156,
+      "EV": 0.868,
+      "R²": 0.868
+    },
+    "range_minutes": [
+      30.0,
+      120.0
+    ]
+  },
+  "level": {
+    "model": "Arbre de décision (profondeur 4)",
+    "features": [
+      "gender",
+      "age",
+      "weight_kg",
+      "height_m",
+      "bmi",
+      "freq",
+      "minutes"
+    ],
+    "kfold_5": {
+      "modèle": "Arbre de décision (profondeur 4)",
+      "Accuracy": 0.903,
+      "Precision": 0.937,
+      "Recall": 0.917,
+      "F1": 0.918
+    },
+    "classes": [
+      "debutant",
+      "intermediaire",
+      "avance"
+    ]
+  },
+  "versions": {
+    "scikit-learn": "1.9.1"
+  }
+}

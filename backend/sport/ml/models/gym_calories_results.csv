@@ -1,0 +1,7 @@
+modèle,RMSE,MAE,MSE,MAPE,EV,R²,R² train
+Baseline (moyenne),276.788,222.396,76611.815,29.699,0.0,-0.0,0.0
+Régression linéaire (matrice de conception),99.792,81.501,9958.542,9.086,0.87,0.87,0.87
+Régression linéaire (descente de gradient),102.525,82.508,10511.434,9.058,0.866,0.863,0.866
+Arbre de décision (profondeur 5),111.997,89.418,12543.393,10.053,0.836,0.836,0.89
+Random Forest,105.624,84.772,11156.38,9.372,0.854,0.854,0.944
+XGBoost,103.45,82.746,10701.813,9.084,0.861,0.86,0.941

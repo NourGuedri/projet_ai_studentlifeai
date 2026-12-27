@@ -1,0 +1,7 @@
+# Dépendances de la prédiction d'adhérence / d'abandon (module sport, cours de ML)
+# Les modèles .joblib ont été entraînés avec ces versions : garder les mêmes pour les recharger.
+pandas>=2.0
+matplotlib>=3.8        # graphiques des étapes du pipeline
+scikit-learn==1.9.1
+xgboost==3.4.1
+joblib>=1.3

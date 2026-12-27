@@ -1,0 +1,8 @@
+modèle,RMSE,MAE,MSE,MAPE,EV,R²,R² train,temps (s)
+Baseline (moyenne),20.079,15.438,403.182,33.288,0.0,-0.001,0.0,0.02
+Régression linéaire (matrice de conception),10.041,7.999,100.816,15.34,0.75,0.75,0.761,0.01
+Régression linéaire (descente de gradient),10.205,8.152,104.144,15.399,0.742,0.741,0.752,0.01
+Arbre de décision (profondeur max),11.624,9.162,135.123,16.952,0.665,0.665,1.0,0.02
+Arbre de décision (profondeur 6),10.553,8.307,111.356,16.221,0.724,0.724,0.803,0.01
+Random Forest,8.538,6.768,72.895,13.289,0.819,0.819,0.916,0.82
+XGBoost,7.36,5.887,54.165,10.83,0.866,0.866,0.904,0.08

@@ -1,0 +1,121 @@
+{
+  "best": "Régression linéaire (matrice de conception)",
+  "holdout": [
+    {
+      "modèle": "Baseline (moyenne)",
+      "RMSE": 276.788,
+      "MAE": 222.396,
+      "MSE": 76611.815,
+      "MAPE": 29.699,
+      "EV": 0.0,
+      "R²": -0.0,
+      "R² train": 0.0
+    },
+    {
+      "modèle": "Régression linéaire (matrice de conception)",
+      "RMSE": 99.792,
+      "MAE": 81.501,
+      "MSE": 9958.542,
+      "MAPE": 9.086,
+      "EV": 0.87,
+      "R²": 0.87,
+      "R² train": 0.87
+    },
+    {
+      "modèle": "Régression linéaire (descente de gradient)",
+      "RMSE": 102.525,
+      "MAE": 82.508,
+      "MSE": 10511.434,
+      "MAPE": 9.058,
+      "EV": 0.866,
+      "R²": 0.863,
+      "R² train": 0.866
+    },
+    {
+      "modèle": "Arbre de décision (profondeur 5)",
+      "RMSE": 111.997,
+      "MAE": 89.418,
+      "MSE": 12543.393,
+      "MAPE": 10.053,
+      "EV": 0.836,
+      "R²": 0.836,
+      "R² train": 0.89
+    },
+    {
+      "modèle": "Random Forest",
+      "RMSE": 105.624,
+      "MAE": 84.772,
+      "MSE": 11156.38,
+      "MAPE": 9.372,
+      "EV": 0.854,
+      "R²": 0.854,
+      "R² train": 0.944
+    },
+    {
+      "modèle": "XGBoost",
+      "RMSE": 103.45,
+      "MAE": 82.746,
+      "MSE": 10701.813,
+      "MAPE": 9.084,
+      "EV": 0.861,
+      "R²": 0.86,
+      "R² train": 0.941
+    }
+  ],
+  "kfold": [
+    {
+      "modèle": "Baseline (moyenne)",
+      "RMSE": 272.517,
+      "MAE": 215.86,
+      "MSE": 74265.543,
+      "MAPE": 28.357,
+      "EV": -0.0,
+      "R²": -0.0
+    },
+    {
+      "modèle": "Régression linéaire (matrice de conception)",
+      "RMSE": 98.976,
+      "MAE": 81.521,
+      "MSE": 9796.153,
+      "MAPE": 9.156,
+      "EV": 0.868,
+      "R²": 0.868
+    },
+    {
+      "modèle": "Régression linéaire (descente de gradient)",
+      "RMSE": 100.083,
+      "MAE": 82.377,
+      "MSE": 10016.625,
+      "MAPE": 9.244,
+      "EV": 0.865,
+      "R²": 0.865
+    },
+    {
+      "modèle": "Arbre de décision (profondeur 5)",
+      "RMSE": 108.112,
+      "MAE": 85.972,
+      "MSE": 11688.218,
+      "MAPE": 9.705,
+      "EV": 0.843,
+      "R²": 0.843
+    },
+    {
+      "modèle": "Random Forest",
+      "RMSE": 102.665,
+      "MAE": 83.719,
+      "MSE": 10540.11,
+      "MAPE": 9.382,
+      "EV": 0.858,
+      "R²": 0.858
+    },
+    {
+      "modèle": "XGBoost",
+      "RMSE": 101.502,
+      "MAE": 82.394,
+      "MSE": 10302.666,
+      "MAPE": 9.177,
+      "EV": 0.861,
+      "R²": 0.861
+    }
+  ]
+}

@@ -1,0 +1,169 @@
+{
+  "best_regression": "XGBoost",
+  "best_classification": "XGBoost",
+  "regression_kfold": [
+    {
+      "modèle": "Baseline (moyenne)",
+      "RMSE": 20.313,
+      "MAE": 15.493,
+      "MSE": 412.628,
+      "MAPE": 33.952,
+      "EV": -0.001,
+      "R²": -0.001
+    },
+    {
+      "modèle": "Régression linéaire (matrice de conception)",
+      "RMSE": 10.045,
+      "MAE": 8.019,
+      "MSE": 100.895,
+      "MAPE": 15.104,
+      "EV": 0.755,
+      "R²": 0.755
+    },
+    {
+      "modèle": "Régression linéaire (descente de gradient)",
+      "RMSE": 10.513,
+      "MAE": 8.441,
+      "MSE": 110.529,
+      "MAPE": 15.318,
+      "EV": 0.733,
+      "R²": 0.732
+    },
+    {
+      "modèle": "Arbre de décision (profondeur max)",
+      "RMSE": 11.846,
+      "MAE": 9.312,
+      "MSE": 140.328,
+      "MAPE": 17.537,
+      "EV": 0.66,
+      "R²": 0.66
+    },
+    {
+      "modèle": "Arbre de décision (profondeur 6)",
+      "RMSE": 10.373,
+      "MAE": 8.177,
+      "MSE": 107.609,
+      "MAPE": 15.881,
+      "EV": 0.739,
+      "R²": 0.739
+    },
+    {
+      "modèle": "Random Forest",
+      "RMSE": 8.305,
+      "MAE": 6.572,
+      "MSE": 68.967,
+      "MAPE": 12.7,
+      "EV": 0.833,
+      "R²": 0.833
+    },
+    {
+      "modèle": "XGBoost",
+      "RMSE": 7.323,
+      "MAE": 5.855,
+      "MSE": 53.621,
+      "MAPE": 10.717,
+      "EV": 0.87,
+      "R²": 0.87
+    }
+  ],
+  "classification_kfold": [
+    {
+      "modèle": "Baseline (classe majoritaire)",
+      "Accuracy": 0.764,
+      "Precision": 0.0,
+      "Recall": 0.0,
+      "F1": 0.0,
+      "AUC": 0.5
+    },
+    {
+      "modèle": "Régression logistique",
+      "Accuracy": 0.788,
+      "Precision": 0.538,
+      "Recall": 0.723,
+      "F1": 0.617,
+      "AUC": 0.84
+    },
+    {
+      "modèle": "SVM noyau linéaire",
+      "Accuracy": 0.842,
+      "Precision": 0.783,
+      "Recall": 0.46,
+      "F1": 0.579,
+      "AUC": 0.839
+    },
+    {
+      "modèle": "SVM noyau polynomial",
+      "Accuracy": 0.839,
+      "Precision": 0.78,
+      "Recall": 0.441,
+      "F1": 0.564,
+      "AUC": 0.828
+    },
+    {
+      "modèle": "SVM noyau RBF",
+      "Accuracy": 0.83,
+      "Precision": 0.708,
+      "Recall": 0.476,
+      "F1": 0.569,
+      "AUC": 0.833
+    },
+    {
+      "modèle": "Arbre de décision (profondeur 5)",
+      "Accuracy": 0.789,
+      "Precision": 0.545,
+      "Recall": 0.648,
+      "F1": 0.592,
+      "AUC": 0.796
+    },
+    {
+      "modèle": "Random Forest",
+      "Accuracy": 0.82,
+      "Precision": 0.607,
+      "Recall": 0.668,
+      "F1": 0.636,
+      "AUC": 0.846
+    },
+    {
+      "modèle": "XGBoost",
+      "Accuracy": 0.818,
+      "Precision": 0.593,
+      "Recall": 0.724,
+      "F1": 0.652,
+      "AUC": 0.854
+    }
+  ],
+  "thresholds": [
+    {
+      "modèle": "XGBoost",
+      "seuil": "standard",
+      "valeur": 0.5,
+      "Accuracy": 0.819,
+      "Precision": 0.595,
+      "Recall": 0.722,
+      "F1": 0.652,
+      "AUC": 0.851
+    },
+    {
+      "modèle": "XGBoost",
+      "seuil": "optimisé",
+      "valeur": 0.52,
+      "Accuracy": 0.822,
+      "Precision": 0.602,
+      "Recall": 0.716,
+      "F1": 0.654,
+      "AUC": 0.851
+    }
+  ],
+  "importance": {
+    "time_ratio": 1.039,
+    "level": 0.2521,
+    "intensity": 0.1333,
+    "sessions_per_week": 0.1083,
+    "sleep_hours": 0.0329,
+    "study_hours_week": 0.0296,
+    "load_index": 0.025,
+    "weekly_minutes": 0.0191,
+    "goal": 0.0127,
+    "equipment": 0.008
+  }
+}

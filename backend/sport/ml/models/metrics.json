@@ -1,0 +1,91 @@
+{
+  "trained_on": "2026-12-02",
+  "dataset": "Jeu synthétique (4 000 profils d'étudiants, règles inspirées des recommandations OMS) — voir 01_donnees.py",
+  "n_rows": 3985,
+  "features": [
+    "goal",
+    "level",
+    "equipment",
+    "age",
+    "study_hours_week",
+    "sleep_hours",
+    "free_minutes_day",
+    "sessions_per_week",
+    "minutes_per_session",
+    "intensity",
+    "weekly_minutes",
+    "time_ratio",
+    "load_index",
+    "study_overload",
+    "sleep_debt"
+  ],
+  "dropout_below_pct": 50,
+  "decision_threshold": 0.52,
+  "regression": {
+    "model": "XGBoost",
+    "kfold_5": {
+      "modèle": "XGBoost",
+      "RMSE": 7.323,
+      "MAE": 5.855,
+      "MSE": 53.621,
+      "MAPE": 10.717,
+      "EV": 0.87,
+      "R²": 0.87
+    }
+  },
+  "classification": {
+    "model": "XGBoost",
+    "kfold_5": {
+      "modèle": "XGBoost",
+      "Accuracy": 0.818,
+      "Precision": 0.593,
+      "Recall": 0.724,
+      "F1": 0.652,
+      "AUC": 0.854
+    },
+    "test_with_threshold": {
+      "modèle": "XGBoost",
+      "seuil": "optimisé",
+      "valeur": 0.52,
+      "Accuracy": 0.822,
+      "Precision": 0.602,
+      "Recall": 0.716,
+      "F1": 0.654,
+      "AUC": 0.851
+    }
+  },
+  "importance": {
+    "time_ratio": 1.039,
+    "level": 0.2521,
+    "intensity": 0.1333,
+    "sessions_per_week": 0.1083,
+    "sleep_hours": 0.0329,
+    "study_hours_week": 0.0296,
+    "load_index": 0.025,
+    "weekly_minutes": 0.0191,
+    "goal": 0.0127,
+    "equipment": 0.008
+  },
+  "categories": {
+    "goal": [
+      "perte_poids",
+      "endurance",
+      "force",
+      "bien_etre"
+    ],
+    "level": [
+      "debutant",
+      "intermediaire",
+      "avance"
+    ],
+    "equipment": [
+      "aucun",
+      "halteres",
+      "salle"
+    ]
+  },
+  "versions": {
+    "scikit-learn": "1.9.1",
+    "xgboost": "3.4.1"
+  }
+}

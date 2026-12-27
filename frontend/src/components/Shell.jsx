@@ -35,6 +35,7 @@ const NAV = [
   { href: "/closet", label: "Mon dressing", icon: "shirt", roles: ["student"] },
   { href: "/closet/outfit", label: "Tenue du jour", icon: "sun", roles: ["student"] },
   { href: "/transport", label: "Transport", icon: "bus", roles: ["student"] },
+  { href: "/sport", label: "Sport", icon: "dumbbell", roles: ["student"] },
 ];
 
 function Brand() {
