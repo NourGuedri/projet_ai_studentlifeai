@@ -1,0 +1,80 @@
+diff --git a/backend/notifications/services.py b/backend/notifications/services.py
+index f9c67f0..46d2d8d 100644
+--- a/backend/notifications/services.py
++++ b/backend/notifications/services.py
+@@ -3,8 +3,14 @@
+     from notifications.services import notify
+     notify(user, "Planning mis à jour", "Votre cours de jeudi est annulé.", link="/planning", kind="warning")
+ """
++import logging
++
++from django.core.cache import cache
++
+ from .models import Notification
+ 
++logger = logging.getLogger(__name__)
++
+ KINDS = {k for k, _ in Notification.KINDS}
+ 
+ 
+@@ -32,3 +38,32 @@ def notify_many(users, title, message="", link="", kind="info"):
+     fields = _fields(title, message, link, kind)
+     created = Notification.objects.bulk_create([Notification(user=u, **fields) for u in users])
+     return len(created)
++
++
++# ---------------------------------------------------------------- rappels automatiques
++# Un module qui veut envoyer des rappels (ex. séances de sport du jour) inscrit une fonction
++# provider(user) -> nombre de notifications créées, dans son AppConfig.ready() :
++#     from notifications.services import register_reminder_provider
++#     register_reminder_provider(ma_fonction)
++# Elles sont déclenchées quand l'utilisateur ouvre l'application (sans tâche planifiée), au plus
++# une fois toutes les 30 minutes par utilisateur. Aucune dépendance de notifications vers les modules.
++REMINDER_EVERY_SECONDS = 30 * 60
++_reminder_providers = []
++
++
++def register_reminder_provider(fn):
++    if fn not in _reminder_providers:
++        _reminder_providers.append(fn)
++
++
++def run_reminders(user, throttle=True):
++    """Lance les rappels de tous les modules pour cet utilisateur. Ne casse jamais l'appelant."""
++    if throttle and not cache.add(f"reminders:{user.pk}", 1, REMINDER_EVERY_SECONDS):
++        return 0
++    created = 0
++    for provider in list(_reminder_providers):
++        try:
++            created += provider(user) or 0
++        except Exception:                                     # un rappel raté ne doit pas casser les notifications
++            logger.exception("Rappel en échec : %s", getattr(provider, "__name__", provider))
++    return created
+diff --git a/backend/notifications/views.py b/backend/notifications/views.py
+index b39e3ca..b75e0f3 100644
+--- a/backend/notifications/views.py
++++ b/backend/notifications/views.py
+@@ -4,6 +4,7 @@ from rest_framework.response import Response
+ 
+ from .models import Notification
+ from .serializers import NotificationSerializer
++from .services import run_reminders
+ 
+ MAX_LIST = 100
+ 
+@@ -17,6 +18,7 @@ class NotificationViewSet(mixins.ListModelMixin, mixins.DestroyModelMixin, views
+         return Notification.objects.filter(user=self.request.user)
+ 
+     def list(self, request, *args, **kwargs):
++        run_reminders(request.user)
+         qs = self.get_queryset()
+         if request.query_params.get("unread") == "1":
+             qs = qs.filter(is_read=False)
+@@ -24,6 +26,7 @@ class NotificationViewSet(mixins.ListModelMixin, mixins.DestroyModelMixin, views
+ 
+     @action(detail=False, methods=["get"], url_path="unread-count")
+     def unread_count(self, request):
++        run_reminders(request.user)
+         return Response({"count": self.get_queryset().filter(is_read=False).count()})
+ 
+     @action(detail=False, methods=["post"], url_path="read-all")

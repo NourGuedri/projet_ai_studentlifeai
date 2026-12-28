@@ -710,7 +710,8 @@ class ExerciseLibraryTests(APITestCase):
         self.assertEqual(pompes["category"], "force")
         stretches = [e for e in r.data["exercises"] if e["category"] == "mobilite"]
         self.assertEqual(len(stretches), 8)
-        self.assertTrue(all(e["motion"] == "stretch" and e["equipment"] == ["aucun"] for e in stretches))
+        self.assertTrue(all(e["equipment"] == ["aucun"] for e in stretches))
+        self.assertEqual(len({e["motion"] for e in stretches}), 8)   # un mouvement différent par étirement
         for e in r.data["exercises"]:
             for field in ("key", "name", "tip", "easier", "harder", "hold", "motion", "muscles", "equipment", "focus", "video", "category"):
                 self.assertIn(field, e)
@@ -936,3 +937,209 @@ class CoachChatTests(CoachBase):
         self.client.force_authenticate(None)
         self.assertIn(self.chat("salut").status_code, (401, 403))
         self.assertIn(self.client.get("/api/sport/coach/").status_code, (401, 403))
+
+
+# ---------------------------------------------------------------- objectif de poids et courbe de suivi
+class WeightGoalTests(CoachBase):
+    def goal_plan(self, weight=77, target=67, weeks=9, **over):
+        return self.make_plan(weight_kg=weight, target_weight_kg=target, target_weeks=weeks, **over)
+
+    def put_weight(self, weight, day):
+        return self.client.post("/api/sport/weights/", {"weight_kg": weight, "date": day.isoformat()}, format="json")
+
+    # --- profil et pesées
+    def test_profile_saves_goal_and_todays_weight_entry(self):
+        from .models import WeightEntry
+        self.goal_plan()
+        p = SportProfile.objects.get(student=self.student)
+        self.assertEqual((p.target_weight_kg, p.target_weeks, p.target_start, p.target_start_weight), (67, 9, planner.today(), 77))
+        entry = WeightEntry.objects.get(student=self.student)
+        self.assertEqual((entry.date, entry.weight_kg), (planner.today(), 77))
+        self.goal_plan()                                   # même jour : pas de doublon
+        self.assertEqual(WeightEntry.objects.filter(student=self.student).count(), 1)
+
+    def test_target_requires_current_weight(self):
+        r = self.client.post("/api/sport/plan/", {**PROFILE, "target_weight_kg": 60}, format="json")
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("Indiquez votre poids actuel", str(r.data))
+
+    def test_target_bounds_and_start_date_is_read_only(self):
+        self.assertEqual(self.client.post("/api/sport/plan/", {**PROFILE, "weight_kg": 70, "target_weight_kg": 20}, format="json").status_code, 400)
+        self.assertEqual(self.client.post("/api/sport/plan/", {**PROFILE, "weight_kg": 70, "target_weight_kg": 60, "target_weeks": 1}, format="json").status_code, 400)
+        r = self.client.put("/api/sport/profile/", {**PROFILE, "weight_kg": 70, "target_weight_kg": 65, "target_weeks": 10,
+                                                    "target_start": "2020-01-01"}, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(r.data["target_start"], planner.today().isoformat())
+
+    def test_removing_target_clears_it(self):
+        self.goal_plan()
+        r = self.client.put("/api/sport/profile/", {"target_weight_kg": None}, format="json")
+        self.assertEqual(r.status_code, 200, r.data)
+        p = SportProfile.objects.get(student=self.student)
+        self.assertEqual((p.target_weight_kg, p.target_weeks, p.target_start, p.target_start_weight), (None, None, None, None))
+        self.assertIsNone(self.client.get("/api/sport/weights/").data["goal"])
+
+    def test_weights_get_post_delete(self):
+        r = self.client.get("/api/sport/weights/")
+        self.assertEqual((r.status_code, r.data["entries"], r.data["goal"]), (200, [], None))
+        today = planner.today()
+        r = self.put_weight(80, today - timedelta(days=7))
+        self.assertEqual(r.status_code, 201)
+        self.put_weight(79, today)
+        entries = self.client.get("/api/sport/weights/").data["entries"]
+        self.assertEqual([e["weight_kg"] for e in entries], [80, 79])
+        self.assertLess(entries[0]["date"], entries[1]["date"])
+        self.put_weight(78.5, today)                       # même jour : mise à jour
+        self.assertEqual(len(self.client.get("/api/sport/weights/").data["entries"]), 2)
+        self.assertEqual(self.client.delete(f"/api/sport/weights/{entries[0]['id']}/").status_code, 204)
+        self.assertEqual(len(self.client.get("/api/sport/weights/").data["entries"]), 1)
+
+    def test_weights_validation(self):
+        today = planner.today()
+        self.assertEqual(self.put_weight(70, today + timedelta(days=1)).status_code, 400)
+        self.assertEqual(self.client.post("/api/sport/weights/", {"weight_kg": 70, "date": "2019-12-31"}, format="json").status_code, 400)
+        self.assertEqual(self.client.post("/api/sport/weights/", {"weight_kg": 10}, format="json").status_code, 400)
+        self.assertEqual(self.client.post("/api/sport/weights/", {"weight_kg": 300}, format="json").status_code, 400)
+        self.assertEqual(self.client.post("/api/sport/weights/", {}, format="json").status_code, 400)
+
+    def test_posting_todays_weight_updates_profile(self):
+        self.goal_plan()
+        self.put_weight(75.5, planner.today())
+        self.assertEqual(SportProfile.objects.get(student=self.student).weight_kg, 75.5)
+        self.put_weight(90, planner.today() - timedelta(days=30))   # pesée ancienne : le poids actuel ne change pas
+        self.assertEqual(SportProfile.objects.get(student=self.student).weight_kg, 75.5)
+
+    def test_weights_are_private_and_need_login(self):
+        from .models import WeightEntry
+        other = get_user_model().objects.create_user(email="other@example.com", password="password123")
+        theirs = WeightEntry.objects.create(student=other, date=planner.today(), weight_kg=90)
+        self.assertEqual(self.client.delete(f"/api/sport/weights/{theirs.id}/").status_code, 404)
+        self.assertTrue(WeightEntry.objects.filter(pk=theirs.pk).exists())
+        self.assertEqual(self.client.get("/api/sport/weights/").data["entries"], [])
+        self.client.force_authenticate(None)
+        self.assertEqual(self.client.get("/api/sport/weights/").status_code, 401)
+
+    # --- l'analyse de l'objectif
+    def test_too_fast_loss_suggests_longer(self):
+        self.goal_plan(77, 67, 9)
+        g = self.client.get("/api/sport/weights/").data["goal"]
+        self.assertEqual((g["status"], g["direction"], g["suggested_weeks"]), ("too_fast", "lose", 17))
+        self.assertEqual((g["start_weight"], g["target_weight"], g["total_kg"], g["kg_per_week"]), (77, 67, 10.0, 1.11))
+        self.assertIn("77 kg → 67 kg en 9 semaines", g["message"])
+        self.assertIn("1,1 kg par semaine", g["message"])
+        self.assertIn("trop rapide pour durer", g["message"])
+        self.assertIn("≈17 semaines", g["message"])
+        self.assertIn("0,5 à 0,75", g["message"])
+        self.assertEqual(g["target_date"], (planner.today() + timedelta(weeks=9)).isoformat())
+
+    def test_loss_statuses(self):
+        for target, weeks, status in [(72, 10, "ok"), (70, 10, "ok"), (69, 10, "fast"), (66, 10, "too_fast")]:
+            SportProfile.objects.all().delete()
+            self.goal_plan(77, target, weeks)
+            g = self.client.get("/api/sport/weights/").data["goal"]
+            self.assertEqual(g["status"], status, (target, weeks, g["kg_per_week"]))
+            self.assertEqual(g["suggested_weeks"] is None, status == "ok")
+
+    def test_gain_statuses(self):
+        for target, weeks, status in [(64, 10, "ok"), (66, 10, "fast"), (68, 10, "too_fast")]:
+            SportProfile.objects.all().delete()
+            self.goal_plan(60, target, weeks)
+            g = self.client.get("/api/sport/weights/").data["goal"]
+            self.assertEqual((g["status"], g["direction"]), (status, "gain"), (target, g["kg_per_week"]))
+        self.assertEqual(g["suggested_weeks"], 23)             # ceil(8 / 0.35)
+
+    def test_maintain_and_no_deadline(self):
+        self.goal_plan(70, 70.5, 8)
+        g = self.client.get("/api/sport/weights/").data["goal"]
+        self.assertEqual((g["direction"], g["status"], g["progress_percent"]), ("maintain", "ok", 100))
+        SportProfile.objects.all().delete()
+        self.make_plan(weight_kg=77, target_weight_kg=67)
+        g = self.client.get("/api/sport/weights/").data["goal"]
+        self.assertEqual((g["status"], g["kg_per_week"], g["target_date"], g["on_track"]), ("no_deadline", None, None, None))
+
+    def test_low_bmi_takes_precedence(self):
+        self.goal_plan(55, 48, 30, height_cm=170)            # IMC visé ≈ 16,6
+        g = self.client.get("/api/sport/weights/").data["goal"]
+        self.assertEqual(g["status"], "low_bmi")
+        self.assertIn("médecin", g["message"])
+        self.assertNotIn("kg par semaine", g["message"])
+
+    def test_no_target_means_no_goal(self):
+        self.make_plan()
+        self.assertIsNone(self.client.get("/api/sport/weights/").data["goal"])
+        self.assertIsNone(self.client.get("/api/sport/plan/").data["weight_goal"])
+        self.assertIsNone(self.brief()["weight_goal"])
+
+    def test_progress_percent_and_remaining(self):
+        self.goal_plan(77, 67, 20)
+        self.put_weight(72, planner.today())
+        g = self.client.get("/api/sport/weights/").data["goal"]
+        self.assertEqual((g["current_weight"], g["progress_percent"], g["remaining_kg"]), (72, 50, 5.0))
+        self.put_weight(66, planner.today())
+        g = self.client.get("/api/sport/weights/").data["goal"]
+        self.assertEqual((g["progress_percent"], g["remaining_kg"]), (100, 0.0))
+        self.put_weight(80, planner.today())
+        self.assertEqual(self.client.get("/api/sport/weights/").data["goal"]["progress_percent"], 0)
+
+    def test_on_track_logic(self):
+        from .models import WeightEntry
+        self.goal_plan(77, 67, 20)
+        self.assertIsNone(self.client.get("/api/sport/weights/").data["goal"]["on_track"])     # une seule pesée
+        start = planner.today() - timedelta(days=70)                                           # 10 semaines : à mi-chemin
+        SportProfile.objects.filter(student=self.student).update(target_start=start, target_start_weight=77)
+        WeightEntry.objects.all().delete()
+        WeightEntry.objects.create(student=self.student, date=start, weight_kg=77)
+        WeightEntry.objects.create(student=self.student, date=planner.today(), weight_kg=72.2)   # attendu : 72 (+0,5 de marge)
+        self.assertTrue(self.client.get("/api/sport/weights/").data["goal"]["on_track"])
+        WeightEntry.objects.filter(date=planner.today()).update(weight_kg=74)
+        self.assertFalse(self.client.get("/api/sport/weights/").data["goal"]["on_track"])
+
+    # --- branchements : programme, coach, chat
+    def test_plan_payload_and_rationale_include_goal(self):
+        r = self.client.post("/api/sport/plan/", {**PROFILE, "weight_kg": 77, "target_weight_kg": 67, "target_weeks": 9}, format="json")
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual(r.data["weight_goal"]["status"], "too_fast")
+        self.assertTrue(any(line.startswith("Objectif poids : 77 → 67 kg en 9 semaines") and "≈17" in line for line in r.data["rationale"]))
+        self.assertEqual(self.client.get("/api/sport/plan/").data["weight_goal"]["target_weight"], 67)
+
+    def test_brief_includes_goal_tip_and_progress(self):
+        self.goal_plan(77, 67, 9)
+        b = self.brief()
+        self.assertEqual(b["weight_goal"]["status"], "too_fast")
+        self.assertEqual(len(b["tips"]), 2)
+        self.assertTrue(any("17 semaines" in t for t in b["tips"]))
+        SportProfile.objects.all().delete()
+        self.goal_plan(77, 67, 20)
+        self.put_weight(71, planner.today())
+        b = self.brief()
+        self.assertIn("% du chemin vers votre objectif de poids", b["message"])
+
+    def test_chat_weight_intent_uses_goal_without_gemini(self):
+        self.goal_plan(77, 67, 9)
+        with patch.object(ai, "is_configured", return_value=True), patch("common.ai.generate_json") as gen:
+            r = self.client.post("/api/sport/coach/chat/", {"message": "je veux perdre du poids, c'est possible ?"}, format="json")
+        gen.assert_not_called()
+        self.assertEqual((r.status_code, r.data["source"]), (200, "rules"))
+        self.assertIn("67 kg", r.data["reply"])
+        self.assertIn("≈17 semaines", r.data["reply"])
+        self.assertIsNone(r.data["action"])
+
+    def test_chat_weight_intent_without_goal_invites_to_set_one(self):
+        self.make_plan()
+        with patch.object(ai, "is_configured", return_value=False):
+            r = self.client.post("/api/sport/coach/chat/", {"message": "Je voudrais maigrir"}, format="json")
+        self.assertIn("pas encore d'objectif de poids", r.data["reply"])
+        self.assertNotIn("kcal", r.data["reply"])
+
+    def test_gemini_prompt_never_contains_weight_goal(self):
+        self.goal_plan(77.3, 67.7, 9)
+        with patch.object(ai, "is_configured", return_value=True), \
+                patch("common.ai.generate_json", return_value={"reply": "ok"}) as gen:
+            self.client.post("/api/sport/coach/chat/", {"message": "Que faire aujourd'hui ?"}, format="json")
+        prompt = gen.call_args[0][0]
+        for secret in ("77.3", "67.7", "77,3", "67,7", "target", "weight", "poids", "kg"):
+            self.assertNotIn(secret, prompt)
+
+    def test_migration_state_is_clean(self):
+        from django.core.management import call_command
+        call_command("makemigrations", "--check", "--dry-run", verbosity=0)

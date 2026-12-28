@@ -9,8 +9,12 @@ class ProfileSerializer(serializers.ModelSerializer):
     class Meta:
         model = SportProfile
         fields = ["goal", "level", "equipment", "age", "study_hours_week", "sleep_hours",
-                  "free_minutes_day", "available_days", "gender", "weight_kg", "height_cm", "days_per_week", "reminders_enabled"]
+                  "free_minutes_day", "available_days", "gender", "weight_kg", "height_cm", "days_per_week", "reminders_enabled",
+                  "target_weight_kg", "target_weeks", "target_start", "target_start_weight"]
+        read_only_fields = ["target_start", "target_start_weight"]
         extra_kwargs = {
+            "target_weight_kg": {"required": False, "allow_null": True, "min_value": 35, "max_value": 200},
+            "target_weeks": {"required": False, "allow_null": True, "min_value": 2, "max_value": 52},
             "reminders_enabled": {"required": False},
             "days_per_week": {"required": False, "allow_null": True, "min_value": 2, "max_value": 5},
             "gender": {"required": False},
@@ -21,6 +25,13 @@ class ProfileSerializer(serializers.ModelSerializer):
             "sleep_hours": {"min_value": 3, "max_value": 12},
             "free_minutes_day": {"min_value": 15, "max_value": 240},
         }
+
+    def validate(self, attrs):
+        if attrs.get("target_weight_kg") is not None:
+            current = attrs["weight_kg"] if "weight_kg" in attrs else getattr(self.instance, "weight_kg", None)
+            if current is None:
+                raise serializers.ValidationError({"weight_kg": "Indiquez votre poids actuel pour fixer un objectif de poids."})
+        return attrs
 
     def validate_available_days(self, value):
         if not isinstance(value, list) or any(not isinstance(d, int) or not 0 <= d <= 6 for d in value):
@@ -107,3 +118,16 @@ class LevelSerializer(serializers.Serializer):
     height_cm = serializers.IntegerField(min_value=130, max_value=220)
     usual_sessions_week = serializers.IntegerField(min_value=0, max_value=7)
     usual_minutes = serializers.IntegerField(min_value=0, max_value=240)
+
+
+class WeightSerializer(serializers.Serializer):
+    weight_kg = serializers.FloatField(min_value=30, max_value=250)
+    date = serializers.DateField(required=False)
+
+    def validate_date(self, value):
+        from . import planner
+        if value > planner.today():
+            raise serializers.ValidationError("La date ne peut pas être dans le futur.")
+        if value.year < 2020:
+            raise serializers.ValidationError("Date trop ancienne.")
+        return value

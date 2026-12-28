@@ -8,10 +8,12 @@ from django.utils import timezone
 from notifications.services import notify
 
 from . import planner, predictor
-from .models import Session, SportProfile, TrainingPlan
+from . import weightgoal
+from .models import Session, SportProfile, TrainingPlan, WeightEntry
 
 PROFILE_FIELDS = ["goal", "level", "equipment", "age", "study_hours_week", "sleep_hours",
-                  "free_minutes_day", "available_days", "gender", "weight_kg", "height_cm", "days_per_week", "reminders_enabled"]
+                  "free_minutes_day", "available_days", "gender", "weight_kg", "height_cm", "days_per_week", "reminders_enabled",
+                  "target_weight_kg", "target_weeks"]
 LOW_RATE = 0.5                 # en dessous de 50 % de séances faites sur la semaine : on propose d'alléger
 SHORT_FACTOR = 0.7             # adaptation : séances ramenées à 70 % quand le temps manque
 
@@ -43,10 +45,22 @@ def weekly_kcal(plan):
 
 def save_profile(student, data):
     profile, _ = SportProfile.objects.get_or_create(student=student)
+    before = (profile.target_weight_kg, profile.target_weeks, profile.weight_kg)
     for field in PROFILE_FIELDS:
         if field in data:
             setattr(profile, field, data[field])
+    after = (profile.target_weight_kg, profile.target_weeks, profile.weight_kg)
+    if profile.target_weight_kg is None:
+        profile.target_weeks = None
+        profile.target_start = None
+        profile.target_start_weight = None
+    elif after != before or profile.target_start is None:
+        profile.target_start = planner.today()                  # l'objectif (re)commence aujourd'hui
+        profile.target_start_weight = profile.weight_kg
     profile.save()
+    if profile.weight_kg is not None:                           # le poids du profil est aussi une pesée du jour
+        WeightEntry.objects.update_or_create(student=student, date=planner.today(),
+                                             defaults={"weight_kg": profile.weight_kg})
     return profile
 
 
@@ -68,7 +82,10 @@ def create_plan(student, profile_data):
     )
     _create_sessions(plan, pdata)
     plan.weekly_kcal = weekly_kcal(plan)
-    plan.save(update_fields=["weekly_kcal"])
+    goal = weightgoal.load_goal(student)
+    if goal:
+        plan.rationale = list(plan.rationale) + [weightgoal.rationale_line(goal)]
+    plan.save(update_fields=["weekly_kcal", "rationale"])
     notify(student, "Votre programme sportif est prêt",
            f"{plan.sessions_per_week} séances de {plan.minutes_per_session} min par semaine pendant {plan.weeks} semaines.",
            link="/sport", kind="success")

@@ -35,7 +35,8 @@ INSTALLED_APPS = [
     "meetings",
     "mails",
     "closet",
-    "transport"
+    "transport",
+    "sport",
 ]
 
 MIDDLEWARE = [

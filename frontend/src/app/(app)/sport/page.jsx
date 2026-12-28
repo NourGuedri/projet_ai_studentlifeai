@@ -3,13 +3,15 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { Alert, Badge, Button, Card, EmptyState, Field, Input, Loading, PageHeader, ProgressBar, ScoreRing, Select } from "@/components/ui";
 import { BarChart, StatCard } from "@/components/admin";
 import { api } from "@/lib/api";
-import { CoachAvatar, Figure } from "@/components/sport/Figure";
+import { CoachAvatar, ExerciseMedia } from "@/components/sport/Figure";
 
-const LibCtx = createContext({ byName: {}, byKey: {} });
+const LibCtx = createContext({ byName: {}, byKey: {}, who: "salma" });
+const exKeyOf = (b, lib) => b.key || lib.byName[b.name]?.key;
+const variantOf = (b) => (/tapis/i.test(b.name) ? "treadmill" : undefined);
 function motionOf(b, lib) {
-  if (b.motion) return b.motion;
   const hit = lib.byName[b.name];
   if (hit) return hit.motion;
+  if (b.motion) return b.motion;
   if (b.kind === "cardio") return /vélo/i.test(b.name) ? "bike" : /corde/i.test(b.name) ? "rope" : /marche/i.test(b.name) ? "walk" : "run";
   return b.kind === "warmup" ? "walk" : "stretch";
 }
@@ -31,7 +33,7 @@ const IMPORTANCE_LABELS = {
 const DEFAULT_PROFILE = {
   goal: "bien_etre", level: "debutant", equipment: "aucun", age: 21, study_hours_week: 25,
   sleep_hours: 7, free_minutes_day: 45, available_days: [0, 1, 2, 3, 4, 5, 6],
-  gender: "", weight_kg: "", height_cm: "", days_per_week: "", reminders_enabled: true,
+  gender: "", weight_kg: "", height_cm: "", target_weight_kg: "", target_weeks: "", days_per_week: "", reminders_enabled: true,
 };
 
 /* Estimation du niveau (modèle de classification entraîné sur des données réelles de salle de sport) */
@@ -85,6 +87,149 @@ function LevelHelper({ profile, levels, onLevel }) {
 }
 
 /* ------------------------------------------------------------ BF48 : profil -> programme */
+/* ------------------------------------------------------------ objectif de poids */
+function paceCheck(cur, tgt, weeks) {
+  const total = Math.abs(tgt - cur);
+  if (total < 1) return { tone: "green", text: "Vous visez de garder votre poids : parfait, le programme vous aidera à rester régulier." };
+  if (!weeks) return { tone: "blue", text: "Ajoutez une durée pour que je vérifie si le rythme est réaliste." };
+  const lose = tgt < cur;
+  const rate = total / weeks;
+  const [ok, fast, step] = lose ? [0.75, 1, 0.6] : [0.4, 0.6, 0.35];
+  const rateTxt = `${rate.toFixed(1).replace(".", ",")} kg par semaine`;
+  if (rate <= ok) return { tone: "green", text: `${cur} → ${tgt} kg en ${weeks} semaines, soit ${rateTxt} : c'est un rythme réaliste et durable.` };
+  const suggested = Math.max(Math.ceil(total / step), weeks + 1);
+  const verb = rate <= fast ? "un peu rapide" : "trop rapide pour durer";
+  return {
+    tone: "amber", suggested,
+    text: `${cur} → ${tgt} kg en ${weeks} semaines, soit ${rateTxt} : c'est ${verb}. Un rythme sain est d'environ ${lose ? "0,5 à 0,75" : "0,25 à 0,4"} kg par semaine. Visez plutôt ≈ ${suggested} semaines.`,
+  };
+}
+
+function WeightGoalHint({ p, onWeeks }) {
+  const cur = Number(p.weight_kg), tgt = Number(p.target_weight_kg), weeks = Number(p.target_weeks) || 0;
+  if (!cur || !tgt) return null;
+  const r = paceCheck(cur, tgt, weeks);
+  const tone = r.tone === "green" ? "border-emerald-200 bg-emerald-50 text-emerald-900" : r.tone === "amber" ? "border-amber-300 bg-amber-50 text-amber-900" : "border-brand-100 bg-brand-50 text-slate-700";
+  return (
+    <div className={`rounded-lg border p-3 text-sm sm:col-span-3 ${tone}`} role="status">
+      <p>{r.text}</p>
+      {r.suggested && <button type="button" onClick={() => onWeeks(r.suggested)} className="mt-2 rounded-md border border-amber-400 bg-white px-3 py-1 text-xs font-medium text-amber-900 hover:bg-amber-100">Utiliser {r.suggested} semaines</button>}
+      {r.suggested && <p className="mt-1 text-xs">Vous pouvez garder votre durée : le programme sera créé quand même. Ce sont des repères généraux, pas un avis médical.</p>}
+    </div>
+  );
+}
+
+/** Courbe simple en SVG : series = [{ name, color, dashed, points: [[x, y], ...] }]. */
+function LineChart({ series, xLabel, unit = "", height = 220, integer = false }) {
+  const all = series.flatMap((s) => s.points);
+  if (all.length === 0) return null;
+  const W = 600, H = height, L = 44, R = 14, T = 12, B = 28;
+  let x0 = Math.min(...all.map((q) => q[0])), x1 = Math.max(...all.map((q) => q[0]));
+  let y0 = Math.min(...all.map((q) => q[1])), y1 = Math.max(...all.map((q) => q[1]));
+  if (x1 === x0) x1 = x0 + 1;
+  const padY = Math.max((y1 - y0) * 0.15, 1);
+  if (integer) { y0 = Math.max(0, Math.floor(y0)); y1 = Math.ceil(y1 + 1); } else { y0 -= padY; y1 += padY; }
+  const X = (x) => L + ((x - x0) / (x1 - x0)) * (W - L - R);
+  const Y = (y) => T + (1 - (y - y0) / (y1 - y0)) * (H - T - B);
+  const yTicks = Array.from({ length: 5 }, (_, i) => y0 + ((y1 - y0) * i) / 4);
+  const xTicks = Array.from({ length: 4 }, (_, i) => x0 + ((x1 - x0) * i) / 3);
+  return (
+    <div>
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="Courbe de suivi">
+        {yTicks.map((v) => (
+          <g key={v}>
+            <line x1={L} x2={W - R} y1={Y(v)} y2={Y(v)} stroke="#E2E8F0" />
+            <text x={L - 6} y={Y(v) + 4} textAnchor="end" fontSize="11" fill="#64748B">{integer || y1 - y0 > 8 ? Math.round(v) : v.toFixed(1)}</text>
+          </g>
+        ))}
+        {xTicks.map((v) => <text key={v} x={X(v)} y={H - 8} textAnchor="middle" fontSize="11" fill="#64748B">{xLabel(v)}</text>)}
+        {series.map((s) => (
+          <g key={s.name}>
+            <polyline fill="none" stroke={s.color} strokeWidth="2.5" strokeDasharray={s.dashed ? "6 5" : undefined} strokeLinejoin="round" strokeLinecap="round" points={s.points.map((q) => `${X(q[0])},${Y(q[1])}`).join(" ")} />
+            {!s.dashed && s.points.map((q) => <circle key={q[0]} cx={X(q[0])} cy={Y(q[1])} r="4" fill="#fff" stroke={s.color} strokeWidth="2.5" />)}
+          </g>
+        ))}
+      </svg>
+      <ul className="mt-1 flex flex-wrap gap-4 text-xs text-slate-600">
+        {series.map((s) => <li key={s.name} className="flex items-center gap-1.5"><span className="inline-block h-0.5 w-5" style={{ background: s.color }} />{s.name}{unit ? ` (${unit})` : ""}</li>)}
+      </ul>
+    </div>
+  );
+}
+
+const dayNum = (iso) => Math.round(new Date(`${iso}T12:00:00`).getTime() / 86400000);
+const dayLabelFromNum = (n) => new Date(n * 86400000).toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
+const todayIso = () => new Date().toLocaleDateString("en-CA");
+
+function WeightTracker({ goalKey }) {
+  const [data, setData] = useState(null);
+  const [value, setValue] = useState("");
+  const [date, setDate] = useState(todayIso());
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const load = useCallback(() => api.get("/sport/weights/").then(setData).catch((e) => setError(e.message)), []);
+  useEffect(() => { load(); }, [load, goalKey]);
+
+  async function add(e) {
+    e.preventDefault();
+    setBusy(true); setError("");
+    try { setData(await api.post("/sport/weights/", { weight_kg: Number(value), date })); setValue(""); }
+    catch (err) { setError(err.message); }
+    finally { setBusy(false); }
+  }
+  async function remove(id) {
+    setError("");
+    try { await api.del(`/sport/weights/${id}/`); await load(); } catch (err) { setError(err.message); }
+  }
+  if (!data) return error ? <Alert>{error}</Alert> : <Loading />;
+  const { entries, goal } = data;
+  const series = [];
+  if (goal?.target_date && goal.start_date) series.push({ name: "Objectif", color: "#F59E0B", dashed: true, points: [[dayNum(goal.start_date), goal.start_weight], [dayNum(goal.target_date), goal.target_weight]] });
+  if (entries.length) series.push({ name: "Mon poids", color: "#2563EB", points: entries.map((x) => [dayNum(x.date), x.weight_kg]) });
+  const tone = goal?.status === "ok" ? "border-emerald-200 bg-emerald-50 text-emerald-900" : "border-amber-300 bg-amber-50 text-amber-900";
+  return (
+    <div className="space-y-4">
+      {goal ? (
+        <div className="space-y-2">
+          <div className="grid gap-3 sm:grid-cols-3">
+            <StatCard label="Départ" value={`${goal.start_weight} kg`} tone="blue" />
+            <StatCard label="Actuel" value={`${goal.current_weight} kg`} tone="green" />
+            <StatCard label="Objectif" value={`${goal.target_weight} kg`} hint={goal.target_date ? `avant le ${new Date(goal.target_date).toLocaleDateString("fr-FR")}` : undefined} tone="blue" />
+          </div>
+          <p className="text-sm text-slate-600">{goal.progress_percent} % du chemin parcouru{goal.remaining_kg != null ? ` · il reste ${String(goal.remaining_kg).replace(".", ",")} kg` : ""}{goal.on_track === true ? " · vous êtes dans les temps" : goal.on_track === false ? " · un peu en retard sur la courbe" : ""}</p>
+          <ProgressBar value={goal.progress_percent} />
+          {goal.status !== "ok" && <p className={`rounded-lg border p-3 text-sm ${tone}`}>{goal.message}</p>}
+        </div>
+      ) : <p className="text-sm text-slate-600">Fixez un objectif de poids dans « Changer de programme » pour voir la courbe cible. Vous pouvez déjà noter vos pesées.</p>}
+      {series.length > 0 ? <LineChart series={series} unit="kg" xLabel={(n) => dayLabelFromNum(Math.round(n))} /> : <EmptyState title="Pas encore de pesée" text="Ajoutez votre poids pour démarrer la courbe." />}
+      <form onSubmit={add} className="flex flex-wrap items-end gap-3">
+        <Field label="Poids (kg)"><Input required type="number" min={30} max={250} step={0.1} value={value} onChange={(e) => setValue(e.target.value)} className="w-32" /></Field>
+        <Field label="Date"><Input required type="date" max={todayIso()} value={date} onChange={(e) => setDate(e.target.value)} /></Field>
+        <Button type="submit" loading={busy} disabled={!value}>Ajouter ma pesée</Button>
+      </form>
+      <Alert>{error}</Alert>
+      {entries.length > 0 && (
+        <ul className="divide-y divide-slate-100 text-sm">
+          {[...entries].reverse().slice(0, 8).map((x) => (
+            <li key={x.id} className="flex items-center justify-between py-1.5">
+              <span>{new Date(x.date).toLocaleDateString("fr-FR")} · <strong>{x.weight_kg} kg</strong></span>
+              <button type="button" onClick={() => remove(x.id)} className="text-xs text-slate-500 underline hover:text-red-600">Supprimer</button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function SessionsCurve({ progress }) {
+  let done = 0, planned = 0;
+  const d = [], pl = [];
+  progress.weeks.forEach((w) => { done += w.done; planned += w.planned; d.push([w.week, done]); pl.push([w.week, planned]); });
+  if (d.length < 2) return null;
+  return <LineChart series={[{ name: "Séances prévues", color: "#94A3B8", dashed: true, points: pl }, { name: "Séances faites", color: "#10B981", points: d }]} xLabel={(n) => `S${Math.round(n)}`} height={200} integer />;
+}
+
 function ProfileForm({ options, initial, hasPlan, onGenerated }) {
   const [p, setP] = useState({ ...DEFAULT_PROFILE, ...(initial || {}) });
   const [busy, setBusy] = useState(false);
@@ -103,7 +248,7 @@ function ProfileForm({ options, initial, hasPlan, onGenerated }) {
     if (hasPlan && !confirm("Un nouveau programme remplace l'actuel. Vos séances déjà faites sont conservées dans l'historique. Continuer ?")) return;
     setBusy(true);
     setError("");
-    const body = { ...p, days_per_week: p.days_per_week === "" || p.days_per_week == null ? null : Number(p.days_per_week), weight_kg: p.weight_kg === "" ? null : p.weight_kg, height_cm: p.height_cm === "" ? null : p.height_cm };
+    const body = { ...p, days_per_week: p.days_per_week === "" || p.days_per_week == null ? null : Number(p.days_per_week), weight_kg: p.weight_kg === "" ? null : p.weight_kg, height_cm: p.height_cm === "" ? null : p.height_cm, target_weight_kg: p.target_weight_kg === "" || p.target_weight_kg == null ? null : p.target_weight_kg, target_weeks: p.target_weeks === "" || p.target_weeks == null ? null : p.target_weeks };
     try {
       onGenerated(await api.post("/sport/plan/", body));
     } catch (err) { setError(err.message); }
@@ -140,12 +285,22 @@ function ProfileForm({ options, initial, hasPlan, onGenerated }) {
           {options.genders.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
         </Select>
       </Field>
-      <Field label="Poids en kg (facultatif)">
-        <Input type="number" min={30} max={200} step={0.5} value={p.weight_kg ?? ""} onChange={num("weight_kg")} />
-      </Field>
       <Field label="Taille en cm (facultatif)">
         <Input type="number" min={130} max={220} value={p.height_cm ?? ""} onChange={num("height_cm")} />
       </Field>
+      <fieldset className="grid gap-3 rounded-xl border border-brand-100 p-3 sm:col-span-2 sm:grid-cols-3">
+        <legend className="px-1 text-sm font-medium text-slate-700">Mon objectif de poids (facultatif)</legend>
+        <Field label="Mon poids actuel (kg)">
+          <Input type="number" min={30} max={200} step={0.1} value={p.weight_kg ?? ""} onChange={num("weight_kg")} placeholder="ex. 77" />
+        </Field>
+        <Field label="Le poids que je veux atteindre (kg)">
+          <Input type="number" min={35} max={200} step={0.1} value={p.target_weight_kg ?? ""} onChange={num("target_weight_kg")} placeholder="ex. 67" />
+        </Field>
+        <Field label="En combien de semaines ?" hint="2 mois ≈ 9 semaines.">
+          <Input type="number" min={2} max={52} value={p.target_weeks ?? ""} onChange={num("target_weeks")} placeholder="ex. 9" />
+        </Field>
+        <WeightGoalHint p={p} onWeeks={(w) => setP((cur) => ({ ...cur, target_weeks: w }))} />
+      </fieldset>
       <Field label="Combien de jours par semaine je veux m'entraîner" hint="Choisissez 3, 4 ou 5 jours : le coach prépare le programme de chaque jour. Sinon l'IA choisit pour vous.">
         <Select value={p.days_per_week ?? ""} onChange={set("days_per_week")}>
           <option value="">L'IA choisit pour moi</option>
@@ -309,7 +464,7 @@ function SessionRow({ s, onChanged, onError, defaultOpen = false }) {
             {s.blocks.map((b, i) => (
               <li key={`${b.name}-${i}`} className="rounded-md bg-white p-2.5">
                 <div className="flex gap-3">
-                  <Figure motion={motionOf(b, lib)} className="h-20 w-24 shrink-0 rounded-md bg-brand-50/60" label={b.name} />
+                  <ExerciseMedia motion={motionOf(b, lib)} exKey={exKeyOf(b, lib)} variant={variantOf(b)} who={lib.who} className="h-20 w-24 shrink-0 rounded-md bg-brand-50/60" label={b.name} />
                   <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-baseline justify-between gap-x-3">
                   <strong>{b.kind === "exercise" ? `${i}. ` : ""}{b.name}</strong>
@@ -392,6 +547,7 @@ function Progress({ progress, plan }) {
         <p className="mb-1 text-sm text-slate-600">Avancement du programme : {rate} %</p>
         <ProgressBar value={rate} />
       </div>
+      <div><p className="mb-1 text-sm font-medium text-slate-700">Courbe des séances (cumul)</p><SessionsCurve progress={progress} /></div>
       <BarChart title="Séances faites par semaine" tone="green"
         data={progress.weeks.map((w) => ({ label: `S${w.week}`, value: w.done }))} />
       <p className="text-xs text-slate-500">
@@ -441,13 +597,13 @@ function buildSteps(session, lib) {
     const motion = motionOf(b, lib);
     if (b.kind !== "exercise") {
       const seconds = b.kind === "stretch" ? 40 : Math.max(30, Math.round(b.minutes * 60));
-      steps.push({ type: "timer", title: b.name, motion, seconds, text: b.detail, tip: b.tip, video: b.video });
+      steps.push({ type: "timer", title: b.name, motion, exKey: exKeyOf(b, lib), variant: variantOf(b), seconds, text: b.detail, tip: b.tip, video: b.video });
       return;
     }
     const sets = b.sets || 1;
     const hold = /s$/.test(String(b.reps)) ? parseInt(b.reps, 10) : null;
     for (let n = 1; n <= sets; n += 1) {
-      steps.push({ type: hold ? "timer" : "work", title: b.name, motion, seconds: hold, set: n, sets, reps: b.reps, text: hold ? `Tenez ${hold} secondes` : `${b.reps} répétitions`, tip: b.tip, easier: b.easier, harder: b.harder, video: b.video, muscles: b.muscles });
+      steps.push({ type: hold ? "timer" : "work", title: b.name, motion, exKey: exKeyOf(b, lib), seconds: hold, set: n, sets, reps: b.reps, text: hold ? `Tenez ${hold} secondes` : `${b.reps} répétitions`, tip: b.tip, easier: b.easier, harder: b.harder, video: b.video, muscles: b.muscles });
       const lastOfAll = b === ex[ex.length - 1] && n === sets;
       if (!lastOfAll && b.rest_s) steps.push({ type: "rest", title: "Repos", motion: "stretch", seconds: b.rest_s, text: n === sets ? "Prochain exercice bientôt" : `Série ${n + 1} dans un instant` });
     }
@@ -502,7 +658,7 @@ function WorkoutPlayer({ session, who, onClose, onDone }) {
           </div>
         ) : (
           <div className="space-y-3 pt-3">
-            <Figure motion={step.motion} className="mx-auto h-48 w-full max-w-sm rounded-xl bg-brand-50/60" label={step.title} />
+            <ExerciseMedia motion={step.motion} exKey={step.exKey} variant={step.variant} who={lib.who} className="mx-auto h-48 w-full max-w-sm rounded-xl bg-brand-50/60" label={step.title} />
             <div className="text-center">
               <p className="text-xs uppercase tracking-wide text-slate-500">
                 {step.type === "rest" ? "Repos" : step.sets ? `Série ${step.set} sur ${step.sets}` : "Étape"} · {i + 1}/{steps.length}
@@ -537,7 +693,7 @@ const MOOD_TONE = { cheer: "green", proud: "green", calm: "blue", alert: "amber"
 function TodayTab({ plan, brief, who, onStart, onTab }) {
   const next = plan.sessions.find((s) => s.id === brief?.next_session?.id) || plan.sessions.find((s) => s.status === "planned");
   const lib = useContext(LibCtx);
-  const exercises = next ? next.blocks.filter((b) => b.kind === "exercise").slice(0, 4) : [];
+  const exercises = next ? next.blocks.filter((b) => ["exercise", "cardio", "stretch"].includes(b.kind)).slice(0, 4) : [];
   return (
     <div className="grid gap-6 lg:grid-cols-2">
       <Card className="lg:col-span-2">
@@ -558,6 +714,13 @@ function TodayTab({ plan, brief, who, onStart, onTab }) {
           </div>
         </div>
       </Card>
+      {brief?.weight_goal && (
+        <Card className="lg:col-span-2">
+          <p className="text-sm font-medium text-slate-700">Objectif poids : {brief.weight_goal.start_weight} → {brief.weight_goal.target_weight} kg · {brief.weight_goal.progress_percent} %</p>
+          <div className="mt-2"><ProgressBar value={brief.weight_goal.progress_percent} /></div>
+          <button type="button" onClick={() => onTab("progress")} className="mt-2 text-xs font-medium text-brand-700 underline">Voir ma courbe de poids</button>
+        </Card>
+      )}
       <Card className="lg:col-span-2">
         {next ? (
           <div className="space-y-4">
@@ -565,7 +728,7 @@ function TodayTab({ plan, brief, who, onStart, onTab }) {
               <div>
                 <p className="text-xs uppercase tracking-wide text-slate-500">{brief?.next_session?.is_today ? "Aujourd'hui" : dayLabel(next.date)}</p>
                 <h2 className="text-xl font-semibold">{next.title}</h2>
-                <p className="text-sm text-slate-600">{next.minutes} min{next.calories_estimate ? ` · ≈ ${next.calories_estimate} kcal` : ""} · {next.blocks.filter((b) => b.kind === "exercise").length} exercices</p>
+                <p className="text-sm text-slate-600">{next.minutes} min{next.calories_estimate ? ` · ≈ ${next.calories_estimate} kcal` : ""} · {next.blocks.filter((b) => ["exercise", "cardio", "stretch"].includes(b.kind)).length} exercices</p>
               </div>
               <Button onClick={() => onStart(next)}>Démarrer la séance</Button>
             </div>
@@ -573,7 +736,7 @@ function TodayTab({ plan, brief, who, onStart, onTab }) {
               <ul className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 {exercises.map((b) => (
                   <li key={b.name} className="rounded-xl bg-brand-50/60 p-2 text-center">
-                    <Figure motion={motionOf(b, lib)} className="h-24 w-full" label={b.name} />
+                    <ExerciseMedia motion={motionOf(b, lib)} exKey={exKeyOf(b, lib)} variant={variantOf(b)} who={lib.who} className="h-24 w-full" label={b.name} />
                     <p className="line-clamp-2 text-xs font-medium text-slate-700">{b.name}</p>
                   </li>
                 ))}
@@ -608,6 +771,7 @@ function TodayTab({ plan, brief, who, onStart, onTab }) {
 
 /* ------------------------------------------------------------ bibliothèque d'exercices */
 function LibraryTab({ data }) {
+  const lib = useContext(LibCtx);
   const [q, setQ] = useState("");
   const [muscle, setMuscle] = useState("");
   const [equipment, setEquipment] = useState("");
@@ -637,7 +801,7 @@ function LibraryTab({ data }) {
         {list.map((e) => (
           <li key={e.key}>
             <button type="button" onClick={() => setOpen(e)} className="w-full rounded-xl border border-brand-100 bg-white p-2 text-left shadow-sm hover:border-brand-600">
-              <Figure motion={e.motion} className="h-28 w-full rounded-lg bg-brand-50/60" label={e.name} />
+              <ExerciseMedia motion={e.motion} exKey={e.key} who={lib.who} className="h-28 w-full rounded-lg bg-brand-50/60" label={e.name} />
               <p className="mt-1 line-clamp-2 text-sm font-medium">{e.name}</p>
               <p className="text-xs text-brand-700">{e.muscles.join(" · ")}</p>
             </button>
@@ -651,7 +815,7 @@ function LibraryTab({ data }) {
               <h2 className="text-lg font-semibold">{open.name}</h2>
               <button type="button" onClick={() => setOpen(null)} className="rounded-md px-2 py-1 text-sm text-slate-500 hover:bg-slate-100">Fermer</button>
             </div>
-            <Figure motion={open.motion} className="mx-auto h-56 w-full rounded-xl bg-brand-50/60" label={open.name} />
+            <ExerciseMedia motion={open.motion} exKey={open.key} who={lib.who} className="mx-auto h-56 w-full rounded-xl bg-brand-50/60" label={open.name} />
             <div className="flex flex-wrap gap-2">{open.muscles.map((m) => <Badge key={m} tone="green">{m}</Badge>)}</div>
             <p className="text-sm text-slate-700"><strong>Comment faire :</strong> {open.tip}</p>
             {open.easier && <p className="text-sm text-slate-600"><strong>Plus facile :</strong> {open.easier}</p>}
@@ -769,9 +933,10 @@ export default function SportPage() {
   }, [loadPlan]);
 
   const lib = useMemo(() => ({
+    who,
     byName: Object.fromEntries((libData?.exercises || []).map((e) => [e.name, e])),
     byKey: Object.fromEntries((libData?.exercises || []).map((e) => [e.key, e])),
-  }), [libData]);
+  }), [libData, who]);
 
   if (!options || plan === undefined || profile === undefined) return error ? <Alert>{error}</Alert> : <Loading />;
 
@@ -821,9 +986,9 @@ export default function SportPage() {
           {tab === "exercises" && <LibraryTab data={libData} />}
           {tab === "coach" && <CoachTab who={who} setWho={setWho} plan={plan} brief={brief} onAdapted={onNewPlan} onTab={setTab} />}
           {tab === "progress" && (
-            <div className="grid gap-6 lg:grid-cols-2">
+            <div className="space-y-6">
+              <Card><h2 className="mb-3 text-lg font-semibold">Mon poids</h2><WeightTracker goalKey={plan.weight_goal?.target_weight ?? "none"} /></Card>
               <Card><h2 className="mb-3 text-lg font-semibold">Mon suivi</h2><Progress progress={plan.progress} plan={plan} /></Card>
-             
             </div>
           )}
           {playing && <WorkoutPlayer session={playing} who={who} onClose={() => setPlaying(null)} onDone={onDone} />}

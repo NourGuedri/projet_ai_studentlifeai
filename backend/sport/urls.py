@@ -17,5 +17,7 @@ urlpatterns = [
     path("exercises/", views.ExerciseLibraryView.as_view(), name="sport-exercises"),
     path("coach/", views.CoachView.as_view(), name="sport-coach"),
     path("coach/chat/", views.CoachChatView.as_view(), name="sport-coach-chat"),
+    path("weights/", views.WeightView.as_view(), name="sport-weights"),
+    path("weights/<int:pk>/", views.WeightDetailView.as_view(), name="sport-weight-detail"),
     path("options/", views.OptionsView.as_view(), name="sport-options"),
 ]

@@ -201,10 +201,10 @@ def build_blocks(focus, equipment, level, goal, minutes, intensity, week=1):
                            "key": ex["key"], "motion": ex["motion"], "muscles": ex["muscles"], "video": ex["video"]})
     elif focus == "mobilite":
         n = max(3, min(len(content.MOBILITY), main // 3))
-        for (name, how), mins in zip(content.MOBILITY[:n], _round_split(main, n)):
+        for idx, ((name, how), mins) in enumerate(zip(content.MOBILITY[:n], _round_split(main, n))):
             blocks.append({"kind": "stretch", "name": name, "minutes": mins,
                            "detail": "Tenir 30 s de chaque côté, sans douleur.", "tip": how,
-                           "motion": "stretch", "video": content.video_url(name)})
+                           "motion": content.MOBILITY_MOTIONS[idx], "video": content.video_url(name)})
     elif focus == "cardio_fractionne" and main >= 12:
         activity = content.CARDIO_INTERVAL.get(equipment, content.CARDIO_INTERVAL["aucun"])
         activity = activity[(week - 1) % len(activity)]

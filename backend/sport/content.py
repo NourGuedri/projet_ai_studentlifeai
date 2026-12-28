@@ -177,7 +177,11 @@ from urllib.parse import quote_plus
 
 MOTIONS = ["pushup", "pike", "dips", "squat", "wallsit", "lunge", "bridge", "calf", "plank", "sideplank", "deadbug",
            "birddog", "superman", "crunch", "russian", "climber", "row", "curl", "press", "lateral", "benchpress",
-           "tricepsext", "pulldown", "hinge", "legext", "legcurl", "run", "walk", "rope", "bike", "jacks", "stretch"]
+           "tricepsext", "pulldown", "hinge", "legext", "legcurl", "run", "walk", "rope", "bike", "jacks", "stretch",
+           "st_shoulder", "st_quad", "st_catcow", "st_child", "st_hip", "st_twist", "st_calf"]
+
+# un mouvement différent pour chaque étirement (même ordre que MOBILITY)
+MOBILITY_MOTIONS = ["st_shoulder", "stretch", "st_quad", "st_catcow", "st_child", "st_hip", "st_twist", "st_calf"]
 
 MOTION = {}
 for _motion, _keys in {
@@ -302,7 +306,7 @@ def mobility_exercises():
     out = []
     for i, ((name, how), muscles) in enumerate(zip(MOBILITY, MOBILITY_INFO)):
         out.append({"key": f"mob_{i}", "name": name, "tip": how, "easier": "", "harder": "", "hold": True,
-                    "motion": "stretch", "muscles": list(muscles), "video": video_url(name)})
+                    "motion": MOBILITY_MOTIONS[i], "muscles": list(muscles), "video": video_url(name)})
     return out
 
 

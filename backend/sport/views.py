@@ -7,8 +7,8 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework import mixins, viewsets
 
-from . import coach, content, planner, predictor, services
-from .models import EQUIPMENT, GENDERS, GOALS, LEVELS, Session, SportProfile, TrainingPlan
+from . import coach, content, planner, predictor, services, weightgoal
+from .models import EQUIPMENT, GENDERS, GOALS, LEVELS, Session, SportProfile, TrainingPlan, WeightEntry
 from .serializers import (AdaptSerializer, CompleteSerializer, LevelSerializer, MoveSerializer, PlanSerializer,
                           PredictSerializer, ProfileSerializer, SessionSerializer, ShortenSerializer)
 
@@ -25,6 +25,7 @@ def plan_payload(plan):
     data = PlanSerializer(plan).data
     data["sessions"] = SessionSerializer(plan.sessions.all(), many=True).data
     data["progress"] = services.progress(plan)
+    data["weight_goal"] = weightgoal.load_goal(plan.student)
     return data
 
 
@@ -215,3 +216,36 @@ class CoachChatView(APIView):
         ser = CoachChatSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
         return Response(coach.chat(request.user, ser.validated_data["message"], ser.validated_data.get("history")))
+
+
+def weights_payload(user):
+    entries = WeightEntry.objects.filter(student=user)
+    return {"entries": [{"id": e.id, "date": e.date.isoformat(), "weight_kg": e.weight_kg} for e in entries],
+            "goal": weightgoal.load_goal(user)}
+
+
+class WeightView(APIView):
+    """Pesées de l'étudiant (courbe de poids) et suivi de l'objectif de poids."""
+
+    def get(self, request):
+        return Response(weights_payload(request.user))
+
+    def post(self, request):
+        from .serializers import WeightSerializer
+        ser = WeightSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        day = ser.validated_data.get("date") or planner.today()
+        weight = ser.validated_data["weight_kg"]
+        WeightEntry.objects.update_or_create(student=request.user, date=day, defaults={"weight_kg": weight})
+        profile = SportProfile.objects.filter(student=request.user).first()
+        latest = WeightEntry.objects.filter(student=request.user).order_by("-date").first()
+        if profile is not None and latest is not None and latest.date == day:    # la pesée la plus récente = poids actuel
+            profile.weight_kg = weight
+            profile.save(update_fields=["weight_kg"])
+        return Response(weights_payload(request.user), status=status.HTTP_201_CREATED)
+
+
+class WeightDetailView(APIView):
+    def delete(self, request, pk):
+        get_object_or_404(WeightEntry, pk=pk, student=request.user).delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)

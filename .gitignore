@@ -11,3 +11,4 @@ backend/closet/ml/dataset/*
 !backend/closet/ml/dataset/.gitkeep
 backend/private_media/
 backend/transport/ml/dataset/
+backend/sport/ml/dataset/

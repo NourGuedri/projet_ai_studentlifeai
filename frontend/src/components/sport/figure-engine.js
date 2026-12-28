@@ -61,6 +61,13 @@ export const MOTION_DEFS = {
   bike: M(bikeFrames(), { seg: 0.3, flow: true, props: ["bike"], ground: "hipfix", hipH: 70 }),
   jacks: M([{ ua: 4, fa: 4 }, { ua: 170, fa: 172, ta: 24, sa: 24, ta2: -24, sa2: -24, fo2: 90, dy: -8 }], { ground: "first", groundFirst: "feet", seg: 0.4, flow: true }),
   stretch: M([{ t: 180, ta: 90, sa: 90, ua: 10, fa: 10, fo: 170 }, { t: 118, ta: 90, sa: 90, ua: 100, fa: 100, fo: 170 }], { ground: "hip", mat: true, seg: 1.6 }),
+  st_shoulder: M([{ ua: 0, fa: 0 }, { ua: 90, fa: 90 }, { ua: 180, fa: 180 }, { ua: 270, fa: 270 }], { seg: 0.7, flow: true, wrap: ["ua", "fa", "ua2", "fa2"] }),
+  st_quad: M([{ t: 180, ta: 4, sa: -160, fo: -90, ua: -10, fa: -18, ua2: 80, fa2: 80, ta2: 0, sa2: 0, fo2: 90 }, { t: 176, ta: 4, sa: -160, fo: -90, ua: -10, fa: -18, ua2: 80, fa2: 80, ta2: 0, sa2: 0, fo2: 90 }], { seg: 1.5 }),
+  st_catcow: M([{ t: 100, ta: 0, sa: -90, fo: 10, ua: 0, fa: 0 }, { t: 124, ta: 0, sa: -90, fo: 10, ua: 0, fa: 0 }], { ground: "hands", mat: true, seg: 1.4 }),
+  st_child: M([{ t: 112, ta: 80, sa: -90, fo: 0, ua: 90, fa: 90 }, { t: 78, ta: 80, sa: -90, fo: 0, ua: 96, fa: 96 }], { ground: "feet", mat: true, seg: 1.8 }),
+  st_hip: M([{ t: 180, ta: 80, sa: 0, ta2: -15, sa2: -80, fo2: 150, ua: 170, fa: 172 }, { t: 172, ta: 84, sa: 0, ta2: -15, sa2: -80, fo2: 150, ua: 160, fa: 165 }], { seg: 1.6 }),
+  st_twist: M([{ t: -90, ta: 135, sa: 43, ua: -100, fa: -100 }, { t: -90, ta: 112, sa: 72, ua: -100, fa: -100 }], { ground: "feet", mat: true, seg: 1.8 }),
+  st_calf: M([{ t: 150, ta: 50, sa: -10, ta2: -35, sa2: -35, fo2: 90, ua: 95, fa: 95 }, { t: 140, ta: 60, sa: -10, ta2: -42, sa2: -42, fo2: 90, ua: 95, fa: 95 }], { props: ["wallR"], seg: 1.5 }),
 };
 
 function runFrames() {
@@ -124,16 +131,19 @@ function pose(def, frames, time) {
   if (!def.flow) u = Math.min(1, Math.max(0, (u - 0.12) / 0.76));
   u = def.flow ? u : (1 - Math.cos(Math.PI * u)) / 2;
   const out = {};
-  for (const k of Object.keys(frames[0])) out[k] = lerp(frames[i][k], frames[j][k], u);
+  const wrap = def.wrap && i === n - 1;
+  for (const k of Object.keys(frames[0])) out[k] = lerp(frames[i][k], frames[j][k] + (wrap && def.wrap.includes(k) ? 360 : 0), u);
   return out;
 }
 
 /** Prépare un exercice (calcul unique) : décalage horizontal pour centrer le personnage. */
 const cache = {};
-export function prepare(motion) {
-  const key = MOTION_DEFS[motion] ? motion : "stand";
+export function prepare(motion, exKey) {
+  const base = MOTION_DEFS[motion] ? motion : "stand";
+  const variant = (exKey && VARIANTS[exKey]) || null;
+  const key = variant ? `${base}|${exKey}` : base;
   if (cache[key]) return cache[key];
-  const def = MOTION_DEFS[key] || M([{}]);
+  const def = { ...(MOTION_DEFS[base] || M([{}])), ...(variant ? { ...variant, frames: variant.frames || (MOTION_DEFS[base] || M([{}])).frames } : {}) };
   const frames = def.frames.map(merge);
   const first = contactBottom(solve(frames[0]), def.groundFirst || def.ground);
   const prep = { key, def, frames, first, dx: 0 };
@@ -150,18 +160,86 @@ export function prepare(motion) {
   return prep;
 }
 
-const ln = (a, b, w, c) => `<line x1="${f1(a[0])}" y1="${f1(a[1])}" x2="${f1(b[0])}" y2="${f1(b[1])}" stroke="${c}" stroke-width="${w}" stroke-linecap="round"/>`;
-const dot = (a, r, c) => `<circle cx="${f1(a[0])}" cy="${f1(a[1])}" r="${r}" fill="${c}"/>`;
 
-function drawLimbs(L, p, far, k) {
-  const C = COLORS;
-  const sk = far ? C.skinFar : C.skin, sr = far ? C.shirtFar : C.shirt, sh = far ? C.shortsFar : C.shorts, so = far ? C.shoeFar : C.shoe;
-  const [ua, fa] = far ? [p.ua2, p.fa2] : [p.ua, p.fa];
-  void ua; void fa;
-  return [
-    ln(L.hip, L.knee, 11, sh), ln(L.knee, L.ank, 8, sk), dot(L.knee, 4.2, sk), ln(L.heel, L.toe, 7, so),
-    ln(L.sh, L.elb, 8, sr), ln(L.elb, L.hand, 6.5, sk), dot(L.hand, 3.6, sk),
-  ].join("");
+/* ------------------------------------------------------------------ appareils de salle : variantes par exercice */
+export const VARIANTS = {
+  dev_couche: { props: ["bench", "racks"], plates: "hand", db: false },
+  dev_incline: { props: ["incline"], frames: [{ t: -120, ta: 95, sa: 5, ua: 165, fa: 175 }, { t: -120, ta: 95, sa: 5, ua: 50, fa: 185 }] },
+  pec_deck: { props: ["seat", "pecpads"], db: false, frames: [{ t: 176, ta: 90, sa: 0, ua: 60, fa: 110 }, { t: 176, ta: 90, sa: 0, ua: 88, fa: 92 }], ground: "feet" },
+  squat_barre: { props: ["racks"], plates: "neck", frames: [{ ua: 150, fa: -40 }, { t: 150, ta: 75, sa: -10, ua: 150, fa: -40 }] },
+  presse: { props: ["legpress"], ground: "first", groundFirst: "hip", frames: [{ t: -128, ta: 128, sa: 128, ua: 70, fa: 70 }, { t: -128, ta: 160, sa: 52, ua: 70, fa: 70 }] },
+  hip_thrust: { props: ["hipbench"], plates: "hip", ground: "feet", frames: [{ t: -136, ta: 125, sa: 45, ua: 44, fa: 44 }, { t: -93, ta: 96, sa: 3, ua: 90, fa: 90 }] },
+  hip_thrust_barre: { props: ["hipbench"], plates: "hip", big: true, ground: "feet", frames: [{ t: -136, ta: 125, sa: 45, ua: 44, fa: 44 }, { t: -93, ta: 96, sa: 3, ua: 90, fa: 90 }] },
+  tirage_vertical: { props: ["pulldownmachine"], db: false, frames: [{ t: 180, ta: 90, sa: 0, ua: 172, fa: 175 }, { t: 180, ta: 90, sa: 0, ua: 20, fa: 165 }], ground: "feet" },
+  rowing_poulie: { props: ["lowcable"], db: false, ground: "feet", frames: [{ t: 176, ta: 80, sa: 12, ua: 90, fa: 90 }, { t: 172, ta: 80, sa: 12, ua: -20, fa: 78 }] },
+  rowing_machine: { props: ["seat", "chestpad"], db: false, ground: "feet", frames: [{ t: 170, ta: 90, sa: 0, ua: 88, fa: 88 }, { t: 170, ta: 90, sa: 0, ua: -30, fa: 70 }] },
+  triceps_poulie: { props: ["highcable"], db: false, frames: [{ ua: 10, fa: 112 }, { ua: 6, fa: 8 }] },
+  curl_poulie: { props: ["lowstand"], db: false, frames: [{ ua: 2, fa: 4 }, { ua: 2, fa: 160 }] },
+  face_pull: { props: ["midcable"], db: false, frames: [{ ua: 86, fa: 86 }, { ua: 35, fa: 184 }] },
+  crunch_poulie: { props: ["highcable2"], ground: "feet", frames: [{ t: 172, ta: 0, sa: -90, fo: 0, ua: 150, fa: 20 }, { t: 118, ta: 0, sa: -90, fo: 0, ua: 150, fa: 20 }] },
+  dev_epaules_m: { props: ["seat"], db: false, ground: "feet", frames: [{ t: 178, ta: 90, sa: 0, ua: 30, fa: 175 }, { t: 178, ta: 90, sa: 0, ua: 170, fa: 176 }] },
+  mollets_machine: { props: ["calfmachine"] },
+  leg_ext: { props: ["seat", "roller"] },
+  leg_curl: { props: ["padbench", "roller"] },
+  bulgare: { props: ["chairback"], frames: [{ ua: 6, fa: 10 }, { ta: 80, sa: 0, ta2: -25, sa2: -150, fo2: -90, ua: 6, fa: 10 }] },
+  montees_banc: { props: ["stepbox"], frames: [{ ua: 6, fa: 10 }, { ta: 80, sa: 0, ta2: -15, sa2: -80, fo2: 150, ua: 6, fa: 10 }] },
+  treadmill: { props: ["treadmill"] },
+};
+
+/* ------------------------------------------------------------------ dessin v2 : corps plus réaliste, tenue sport */
+const WHO = {
+  salma: { skin: ["#F4C7A4", "#DDA47E"], skinFar: ["#D9A47F", "#BE8963"], top: ["#FB7185", "#E11D48"], topFar: ["#E0516A", "#B3123C"], bottom: ["#3B3F66", "#1E2140"], bottomFar: ["#2C3052", "#161933"], hair: "#2B1B17", band: "#FACC15", long: true, topShort: true },
+  karim: { skin: ["#DFAA82", "#C48860"], skinFar: ["#C48A63", "#A8704A"], top: ["#3B82F6", "#1D4ED8"], topFar: ["#2C66C9", "#163B9E"], bottom: ["#1F2937", "#0B1220"], bottomFar: ["#161E2B", "#070C16"], hair: "#1C1917", band: "#FACC15", long: false, topShort: false },
+};
+const SHOE = ["#FFFFFF", "#CBD5E1"];
+const SOLE = "#1E293B";
+const GRAD_KEYS = ["skin", "skinFar", "top", "topFar", "bottom", "bottomFar"];
+
+/** Définitions de dégradés à mettre dans le <defs> du svg (une fois par personnage). */
+export function figureDefs(who = "salma") {
+  const W = WHO[who] || WHO.salma;
+  const grad = (id, [a, b]) => `<linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient>`;
+  return GRAD_KEYS.map((k) => grad(`g-${who}-${k}`, W[k])).join("") + grad(`g-${who}-shoe`, SHOE);
+}
+
+const P = (q) => `${f1(q[0])} ${f1(q[1])}`;
+/** Membre effilé : capsule de rayon ra (en a) à rb (en b). */
+function cap(a, b, ra, rb, fill, extra = "") {
+  const dx = b[0] - a[0], dy = b[1] - a[1], d = Math.hypot(dx, dy) || 1;
+  const nx = -dy / d, ny = dx / d;
+  const p1 = [a[0] + nx * ra, a[1] + ny * ra], p2 = [b[0] + nx * rb, b[1] + ny * rb];
+  const p3 = [b[0] - nx * rb, b[1] - ny * rb], p4 = [a[0] - nx * ra, a[1] - ny * ra];
+  return `<path d="M ${P(p1)} L ${P(p2)} A ${rb} ${rb} 0 0 0 ${P(p3)} L ${P(p4)} A ${ra} ${ra} 0 0 0 ${P(p1)} Z" fill="${fill}" ${extra}/>`;
+}
+const lerp2 = (a, b, u) => [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u];
+const ln = (a, b, w, c, extra = "") => `<line x1="${f1(a[0])}" y1="${f1(a[1])}" x2="${f1(b[0])}" y2="${f1(b[1])}" stroke="${c}" stroke-width="${w}" stroke-linecap="round" ${extra}/>`;
+const dot = (a, r, c, extra = "") => `<circle cx="${f1(a[0])}" cy="${f1(a[1])}" r="${r}" fill="${c}" ${extra}/>`;
+
+function drawLimbs(L, who, far) {
+  const W = WHO[who] || WHO.salma;
+  const g = (k) => `url(#g-${who}-${far ? k + "Far" : k})`;
+  const skin = g("skin"), top = g("top"), bottom = g("bottom");
+  const parts = [];
+  // jambe : legging long (femme) ou short (homme) puis mollet nu
+  if (W.long) {
+    parts.push(cap(L.hip, L.knee, 7.2, 5.6, bottom), cap(L.knee, L.ank, 5.4, 3.8, bottom));
+  } else {
+    const mid = lerp2(L.hip, L.knee, 0.62);
+    parts.push(cap(L.hip, L.knee, 7.6, 5.6, skin), cap(L.hip, mid, 8.2, 6.8, bottom), cap(L.knee, L.ank, 5.2, 3.7, skin));
+  }
+  // chaussure
+  parts.push(cap(L.heel, L.toe, 3.9, 3.2, `url(#g-${who}-shoe)`, far ? 'opacity=".8"' : ""), ln([L.heel[0], L.heel[1] + 0], L.toe, 1.2, SOLE, 'opacity=".0"'));
+  // bras
+  parts.push(cap(L.sh, L.elb, 4.9, 3.9, skin), cap(L.elb, L.hand, 3.8, 3, skin), dot(L.hand, 3.3, skin));
+  // bretelle / manche courte
+  parts.push(cap(L.sh, lerp2(L.sh, L.elb, 0.35), 5.3, 5, top));
+  void W;
+  return parts.join("");
+}
+
+function plate(c, r, big) {
+  const R = big ? r + 3 : r;
+  return `<circle cx="${f1(c[0])}" cy="${f1(c[1])}" r="${R}" fill="#1E293B"/><circle cx="${f1(c[0])}" cy="${f1(c[1])}" r="${R - 3.2}" fill="none" stroke="#475569" stroke-width="1.4"/><circle cx="${f1(c[0])}" cy="${f1(c[1])}" r="2" fill="#94A3B8"/>`;
 }
 
 function dumbbell(L, fa) {
@@ -171,71 +249,147 @@ function dumbbell(L, fa) {
 }
 
 /** Dessin SVG (contenu interne) d'un exercice à l'instant `time` (secondes). */
-export function figureSvg(motion, time = 0) {
-  const prep = prepare(motion);
+export function figureSvg(motion, time = 0, opts = {}) {
+  const who = opts.who || "salma";
+  const W = WHO[who] || WHO.salma;
+  const prep = prepare(motion, opts.exKey);
   const { def, frames } = prep;
   const p = pose(def, frames, time);
   const s = solve(p);
   const bottom = def.ground === "first" ? prep.first : def.ground === "hipfix" ? null : contactBottom(s, def.ground);
   let oy;
   if (def.ground === "hipfix") oy = VIEW.floor - def.hipH;
-  else oy = VIEW.floor - bottom + (def.ground === "first" ? p.dy : 0) + (def.ground === "first" ? 0 : 0);
+  else oy = VIEW.floor - bottom + (def.ground === "first" ? p.dy : 0);
   if (def.ground === "hands" && def.props && def.props.includes("chair")) oy = VIEW.floor - def.chairH - (s.near.hand[1] + 3.6);
   const ox = prep.dx;
   const T = (q) => [q[0] + ox, q[1] + oy];
   const mv = (L) => Object.fromEntries(Object.entries(L).map(([k, v]) => [k, T(v)]));
   const near = mv(s.near), far = mv(s.far), hip = T(s.hip), neck = T(s.neck), head = T(s.head);
-  const C = COLORS;
+  const C = COLORS, F = VIEW.floor;
   const out = [];
-  // sol
-  out.push(`<ellipse cx="${f1(hip[0])}" cy="${VIEW.floor + 2}" rx="46" ry="3.5" fill="#0F172A" opacity=".08"/>`);
-  if (def.mat) out.push(`<rect x="22" y="${VIEW.floor}" width="156" height="5" rx="2.5" fill="${C.mat}"/>`);
-  else out.push(`<line x1="18" y1="${VIEW.floor + 1}" x2="182" y2="${VIEW.floor + 1}" stroke="${C.floor}" stroke-width="2" stroke-linecap="round"/>`);
-  // accessoires derrière
+  out.push(`<ellipse cx="${f1(hip[0])}" cy="${F + 2}" rx="50" ry="3.5" fill="#0F172A" opacity=".09"/>`);
+  if (def.mat) out.push(`<rect x="20" y="${F}" width="160" height="5" rx="2.5" fill="${C.mat}"/>`);
+  else out.push(`<line x1="18" y1="${F + 1}" x2="182" y2="${F + 1}" stroke="${C.floor}" stroke-width="2" stroke-linecap="round"/>`);
+
+  const post = (x, y1, y2, w = 4, c = C.propDark) => ln([x, y1], [x, y2], w, c);
+  const frontProps = [];
   for (const pr of def.props || []) {
-    if (pr === "wall") out.push(`<rect x="${f1(hip[0] - 21)}" y="14" width="7" height="${VIEW.floor - 14}" rx="2" fill="${C.floor}"/>`);
+    if (pr === "wall") out.push(`<rect x="${f1(hip[0] - 21)}" y="14" width="7" height="${F - 14}" rx="2" fill="${C.floor}"/>`);
+    if (pr === "wallR") out.push(`<rect x="${f1(near.hand[0] + 3)}" y="14" width="7" height="${F - 14}" rx="2" fill="${C.floor}"/>`);
     if (pr === "bench") {
       const top = hip[1] + 9;
-      out.push(`<rect x="${f1(hip[0] - 50)}" y="${f1(top)}" width="68" height="6" rx="3" fill="${C.prop}"/>`);
-      out.push(ln([hip[0] - 40, top + 4], [hip[0] - 40, VIEW.floor], 4, C.propDark), ln([hip[0] + 8, top + 4], [hip[0] + 8, VIEW.floor], 4, C.propDark));
+      out.push(`<rect x="${f1(hip[0] - 50)}" y="${f1(top)}" width="68" height="7" rx="3.5" fill="${C.prop}"/>`);
+      out.push(post(hip[0] - 40, top + 4, F), post(hip[0] + 8, top + 4, F));
+    }
+    if (pr === "racks") {
+      const x = hip[0] - 58, top = Math.max(18, hip[1] - 52);
+      out.push(post(x, top, F, 5), post(x + 10, top, F, 5), ln([x, top + 4], [x + 10, top + 4], 3, C.prop));
+    }
+    if (pr === "incline") {
+      const back = [neck[0] - 6, neck[1] - 2];
+      out.push(ln([hip[0] + 2, hip[1] + 9], back, 9, C.prop), `<rect x="${f1(hip[0] - 14)}" y="${f1(hip[1] + 9)}" width="34" height="6" rx="3" fill="${C.prop}"/>`, post(hip[0] + 4, hip[1] + 14, F), post(hip[0] - 24, hip[1] + 2, F));
     }
     if (pr === "seat") {
       const top = hip[1] + 9;
       out.push(`<rect x="${f1(hip[0] - 16)}" y="${f1(top)}" width="34" height="6" rx="3" fill="${C.prop}"/>`);
-      out.push(ln([hip[0], top + 4], [hip[0], VIEW.floor], 5, C.propDark), `<rect x="${f1(hip[0] - 20)}" y="${f1(top - 52)}" width="5" height="54" rx="2.5" fill="${C.prop}"/>`);
+      out.push(post(hip[0], top + 4, F, 5), `<rect x="${f1(hip[0] - 21)}" y="${f1(top - 56)}" width="6" height="58" rx="3" fill="${C.prop}"/>`);
     }
+    if (pr === "chestpad") out.push(`<rect x="${f1(neck[0] + 5)}" y="${f1(neck[1] - 6)}" width="8" height="32" rx="4" fill="${C.propDark}"/>`, post(neck[0] + 9, neck[1] + 24, F, 5));
+    if (pr === "pecpads") frontProps.push(`<rect x="${f1(near.hand[0] + 1)}" y="${f1(near.hand[1] - 18)}" width="6" height="36" rx="3" fill="${C.propDark}"/>`);
     if (pr === "chair") {
       const top = near.hand[1] + 4;
-      out.push(`<rect x="${f1(near.hand[0] - 16)}" y="${f1(top)}" width="30" height="5" rx="2.5" fill="${C.prop}"/>`);
-      out.push(ln([near.hand[0] - 12, top + 3], [near.hand[0] - 12, VIEW.floor], 4, C.propDark), ln([near.hand[0] + 10, top + 3], [near.hand[0] + 10, VIEW.floor], 4, C.propDark));
-      out.push(ln([near.hand[0] - 13, top], [near.hand[0] - 13, top - 38], 4, C.propDark));
+      out.push(`<rect x="${f1(near.hand[0] - 16)}" y="${f1(top)}" width="30" height="5" rx="2.5" fill="${C.prop}"/>`, post(near.hand[0] - 12, top + 3, F), post(near.hand[0] + 10, top + 3, F), post(near.hand[0] - 13, top, top - 38));
+    }
+    if (pr === "chairback") {
+      const top = far.ank[1] + 4;
+      out.push(`<rect x="${f1(far.ank[0] - 16)}" y="${f1(top)}" width="28" height="5" rx="2.5" fill="${C.prop}"/>`, post(far.ank[0] - 12, top + 3, F), post(far.ank[0] + 8, top + 3, F));
+    }
+    if (pr === "stepbox") out.push(`<rect x="${f1(near.ank[0] - 14)}" y="${F - 24}" width="40" height="24" rx="3" fill="${C.prop}"/>`);
+    if (pr === "hipbench") {
+      const top = neck[1] + 4;
+      out.push(`<rect x="${f1(neck[0] - 20)}" y="${f1(top)}" width="30" height="${f1(F - top)}" rx="4" fill="${C.prop}"/>`);
+    }
+    if (pr === "legpress") {
+      const back = [neck[0] - 6, neck[1] + 2];
+      out.push(ln([hip[0] + 2, hip[1] + 9], [back[0] - 4, back[1] + 4], 10, C.prop), post(hip[0] - 8, hip[1] + 12, F), post(hip[0] + 14, hip[1] + 12, F));
+      const fx = near.toe[0] + 3, fy = near.toe[1];
+      out.push(ln([fx + 2, fy - 18], [fx - 2, fy + 18], 8, C.propDark));
+      out.push(ln([hip[0] + 6, hip[1] + 14], [fx + 40, fy - 30], 3, C.prop));
+    }
+    if (pr === "pulldownmachine") {
+      const top = hip[1] + 9;
+      out.push(`<rect x="${f1(hip[0] - 16)}" y="${f1(top)}" width="34" height="6" rx="3" fill="${C.prop}"/>`, post(hip[0], top + 4, F, 5));
+      out.push(ln([hip[0] + 6, hip[1] - 14], [hip[0] + 24, hip[1] - 14], 7, C.propDark));
+      const px = hip[0] + 30;
+      out.push(post(hip[0] - 26, F, 6, 5), ln([hip[0] - 26, 8], [px, 8], 5, C.propDark), dot([px, 8], 4, C.prop));
+      out.push(ln([px, 8], [near.hand[0], near.hand[1] - 3], 1.6, "#475569"), ln([near.hand[0] - 14, near.hand[1] - 3], [near.hand[0] + 6, near.hand[1] - 3], 3, C.weight));
+    }
+    if (pr === "lowcable") {
+      const top = hip[1] + 9;
+      out.push(`<rect x="${f1(hip[0] - 14)}" y="${f1(top)}" width="30" height="6" rx="3" fill="${C.prop}"/>`, post(hip[0], top + 4, F, 5));
+      const px = near.hand[0] + 62, py = F - 10;
+      out.push(post(px + 6, F, py - 22, 6), dot([px, py], 4, C.prop), ln([px, py], [near.hand[0], near.hand[1]], 1.6, "#475569"));
+      out.push(ln([near.toe[0] + 3, near.toe[1] - 8], [near.toe[0] + 3, near.toe[1] + 6], 6, C.propDark));
+    }
+    if (pr === "highcable" || pr === "highcable2" || pr === "midcable" || pr === "lowstand") {
+      const px = pr === "highcable2" ? near.hand[0] + 6 : near.hand[0] + 44;
+      const py = pr === "lowstand" ? F - 8 : pr === "midcable" ? near.hand[1] - 2 : 12;
+      out.push(post(px + 6, F, 8, 7), dot([px, py], 4, C.prop));
+      out.push(ln([px, py], [near.hand[0], near.hand[1]], 1.6, "#475569"));
+    }
+    if (pr === "calfmachine") {
+      out.push(`<rect x="${f1(neck[0] - 12)}" y="${f1(neck[1] - 8)}" width="24" height="7" rx="3.5" fill="${C.propDark}"/>`, post(neck[0] - 20, neck[1] - 4, F, 5), ln([neck[0] - 20, neck[1] - 4], [neck[0] - 4, neck[1] - 4], 5, C.propDark));
+      out.push(`<rect x="${f1(near.ank[0] - 8)}" y="${F - 6}" width="34" height="6" rx="2" fill="${C.prop}"/>`);
+    }
+    if (pr === "padbench") {
+      out.push(`<rect x="${f1(neck[0] - 12)}" y="${f1(hip[1] + 9)}" width="${f1(hip[0] - neck[0] + 42)}" height="6" rx="3" fill="${C.prop}"/>`, post(hip[0] - 10, hip[1] + 14, F), post(hip[0] + 24, hip[1] + 14, F));
+    }
+    if (pr === "roller") frontProps.push(`<circle cx="${f1(near.ank[0] + 3)}" cy="${f1(near.ank[1] + 1)}" r="4.6" fill="${C.propDark}"/>`);
+    if (pr === "treadmill") {
+      out.push(`<rect x="46" y="${F - 3}" width="104" height="8" rx="4" fill="${C.propDark}"/><rect x="50" y="${F - 1}" width="96" height="3" rx="1.5" fill="#475569"/>`);
+      out.push(post(150, F - 3, 28, 6), ln([150, 28], [118, 40], 4, C.prop), `<rect x="136" y="22" width="22" height="10" rx="3" fill="${C.propDark}"/>`);
     }
     if (pr === "bike") {
-      const hx = hip[0], gy = VIEW.floor;
+      const hx = hip[0], gy = F;
       const rear = [hx - 36, gy - 22], front = [hx + 40, gy - 22];
       out.push(`<circle cx="${rear[0]}" cy="${rear[1]}" r="21" fill="none" stroke="${C.propDark}" stroke-width="3"/><circle cx="${front[0]}" cy="${front[1]}" r="21" fill="none" stroke="${C.propDark}" stroke-width="3"/>`);
       out.push(ln(rear, [hx + 2, hip[1] + 12], 3, C.prop), ln([hx + 2, hip[1] + 12], [hx + 28, gy - 48], 3, C.prop), ln([hx + 28, gy - 48], front, 3, C.prop), ln([hx + 28, gy - 48], [hx + 34, gy - 56], 3, C.prop), ln([hx - 8, hip[1] + 9], [hx + 8, hip[1] + 9], 5, C.propDark));
     }
   }
-  // membres éloignés, tronc, membres proches, tête
-  out.push(drawLimbs(far, p, true));
+  // membres éloignés, cou, tronc, membres proches, tête
+  out.push(drawLimbs(far, who, true));
   if (def.db) out.push(dumbbell(far, p.fa2));
-  out.push(ln(hip, neck, 17, C.shirt), dot(hip, 9, C.shorts), dot(neck, 5, C.skin));
-  out.push(drawLimbs(near, p, false));
+  // tronc : taille nue (femme) ou t-shirt, épaule plus large
+  const waist = lerp2(hip, neck, 0.5);
+  if (W.topShort) out.push(cap(hip, waist, 8.4, 7.8, `url(#g-${who}-skin)`), cap(waist, neck, 8, 8.8, `url(#g-${who}-top)`), cap(hip, lerp2(hip, waist, 0.3), 9.2, 9, `url(#g-${who}-bottom)`));
+  else out.push(cap(hip, neck, 8.6, 9.8, `url(#g-${who}-top)`), cap(hip, lerp2(hip, neck, 0.18), 9.2, 9, `url(#g-${who}-bottom)`));
+  out.push(cap(neck, lerp2(neck, head, 0.7), 3.8, 3.6, `url(#g-${who}-skin)`));
+  out.push(drawLimbs(near, who, false));
   if (def.db) out.push(dumbbell(near, p.fa));
+  // barre avec disques
+  if (def.plates === "hand") out.push(ln([near.hand[0], near.hand[1]], [near.hand[0], near.hand[1]], 1, "#000"), plate(near.hand, 11, false));
+  if (def.plates === "neck") out.push(plate([neck[0] - 3, neck[1] + 1], 12, false));
+  if (def.plates === "hip") out.push(plate([hip[0] + 2, hip[1] - 2], 11, def.big));
+  // tête
   const rot = 180 - p.t;
+  const hairBack = W.long
+    ? `<circle cx="-11" cy="1.5" r="4.4" fill="${W.hair}"/><path d="M -12 3 Q -17 10 -12 16" fill="none" stroke="${W.hair}" stroke-width="4.2" stroke-linecap="round"/>`
+    : "";
   out.push(
     `<g transform="translate(${f1(head[0])} ${f1(head[1])}) rotate(${f1(rot)})">` +
-      `<circle r="9" fill="${C.skin}"/>` +
-      `<path d="M -9.2 2 A 9.2 9.2 0 0 1 6.4 -6.6 L 0.5 0 Z" fill="${C.hair}"/><circle cx="-9.5" cy="-1" r="3.6" fill="${C.hair}"/>` +
-      `<path d="M -8.6 -3.2 Q 0 -6.2 8.8 -2.8" fill="none" stroke="${C.band}" stroke-width="2.6" stroke-linecap="round"/>` +
-      `<circle cx="4.2" cy="0.6" r="1.2" fill="#1F2937"/><path d="M 3 4 Q 5.2 5.6 7.4 3.4" fill="none" stroke="#B45F4B" stroke-width="1.1" stroke-linecap="round"/>` +
+      hairBack +
+      `<circle cx="-1" cy="0.5" r="9.4" fill="url(#g-${who}-skin)"/><circle cx="-9.4" cy="1.5" r="2" fill="${W.skin[1]}"/>` +
+      `<path d="M -10.4 1.5 A 10.4 10.4 0 0 1 8.2 -6.4 Q 2 -4.6 -1 -1 Q -5 -0.4 -10.4 1.5 Z" fill="${W.hair}"/>` +
+      `<path d="M -9.4 -2.6 Q 0 -6 9.2 -2.6" fill="none" stroke="${W.band}" stroke-width="2.8" stroke-linecap="round"/>` +
+      `<ellipse cx="4.3" cy="0.9" rx="1.15" ry="1.5" fill="#1F2937"/><path d="M 2.6 -1.6 Q 4.5 -2.8 6.6 -1.6" fill="none" stroke="${W.hair}" stroke-width="0.9" stroke-linecap="round"/>` +
+      `<path d="M 8.7 1.2 Q 10.4 3 8.7 3.8" fill="none" stroke="${W.skin[1]}" stroke-width="1" stroke-linecap="round"/><path d="M 3.2 5.2 Q 5.4 6.8 7.6 5" fill="none" stroke="#B45F4B" stroke-width="1.1" stroke-linecap="round"/>` +
     `</g>`
   );
+  out.push(...frontProps);
   return out.join("");
 }
 
-export const CYCLE = (motion) => {
-  const prep = prepare(motion);
+export const CYCLE = (motion, exKey) => {
+  const prep = prepare(motion, exKey);
   return prep.def.seg * prep.frames.length;
 };

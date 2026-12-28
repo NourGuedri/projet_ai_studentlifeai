@@ -10,7 +10,7 @@ from datetime import timedelta
 
 from common import ai
 
-from . import content, planner
+from . import content, planner, weightgoal
 from .models import TrainingPlan
 
 MAX_REPLY = 1200
@@ -103,11 +103,12 @@ def _badges(sessions, st):
 def brief(user):
     first = (getattr(user, "first_name", "") or "").strip()
     plan = active_plan(user)
+    wgoal = weightgoal.load_goal(user)
     base = {"source": "rules", "has_plan": plan is not None, "first_name": first, "next_session": None,
-            "goal": None, "tips": [], "badges": []}
+            "goal": None, "tips": [], "badges": [], "weight_goal": None}
     hello = f"Salut {first} !" if first else "Salut !"
     if plan is None:
-        return {**base, "headline": "Bienvenue dans votre espace sport", "mood": "calm",
+        return {**base, "weight_goal": wgoal, "headline": "Bienvenue dans votre espace sport", "mood": "calm",
                 "message": f"{hello} Je suis votre coach. Dites-moi votre objectif, votre niveau et le temps dont vous disposez : "
                            "je prépare un programme de 4 semaines qui rentre dans votre vie d'étudiant.",
                 "tips": ["Choisissez un nombre de jours réaliste : 3 séances tenues valent mieux que 5 abandonnées.",
@@ -153,10 +154,19 @@ def brief(user):
         headline, mood = "Jour de repos", "calm"
         message = (f"{hello} Aujourd'hui, repos actif : marche légère ou étirements. Prochaine séance dans {days} jour"
                    f"{'s' if days > 1 else ''} : « {nxt.title} ». Le corps progresse pendant le repos.")
+    if wgoal:
+        if wgoal["status"] in ("fast", "too_fast", "low_bmi"):
+            tips[1] = {"low_bmi": "Votre poids visé est bas pour votre taille : parlez-en à un médecin ou à un diététicien.",
+                       }.get(wgoal["status"], f"Objectif poids : un rythme de 0,5 à 0,75 kg par semaine se tient mieux. "
+                             f"Visez plutôt ≈{wgoal['suggested_weeks']} semaines.")
+        if wgoal["on_track"] is False:
+            message += " Côté poids, vous êtes un peu derrière la courbe : ce n'est pas grave, la régularité fait le reste."
+        if wgoal["progress_percent"] >= 50:
+            message += f" Vous avez déjà fait {wgoal['progress_percent']} % du chemin vers votre objectif de poids."
     return {**base, "headline": headline, "message": message, "mood": mood,
             "next_session": _next_payload(nxt, today),
             "goal": {"label": plan.get_goal_display(), "percent": percent},
-            "tips": tips[:2], "badges": _badges(sessions, st)}
+            "tips": tips[:2], "badges": _badges(sessions, st), "weight_goal": wgoal}
 
 
 # ---------------------------------------------------------------- contexte pour l'IA (sans donnée personnelle)
@@ -195,8 +205,9 @@ INTENTS = [
     ("tired", ["fatigu", "pas le temps", "pas de temps", "examen", "stress", "creve", "surcharge", "trop de travail", "epuise"]),
     ("motivation", ["motivation", "envie", "flemme", "abandon", "lache", "decourag", "demotiv", "paresse"]),
     ("next", ["prochaine seance", "aujourd'hui", "aujourdhui", "quoi faire", "que faire", "seance du jour", "demain"]),
+    ("weight", ["poids", "kilo", "maigr", "grossir", "mincir", "regime", "perdre du", "perdre des", "prendre du", "prise de masse"]),
     ("progress", ["progres", "resultat", "objectif", "avance", "stats", "statistique", "ou j'en suis"]),
-    ("food", ["manger", "nutrition", "repas", "alimentation", "proteine", "regime", "boire", "hydrat"]),
+    ("food", ["manger", "nutrition", "repas", "alimentation", "proteine", "boire", "hydrat"]),
     ("sleep", ["sommeil", "dormir", "dodo", "courbature", "recuper"]),
     ("warmup", ["echauffement", "etirement", "stretch", "mobilite"]),
     ("thanks", ["merci", "thanks", "shukran"]),
@@ -232,6 +243,7 @@ SUGGEST = {
     "motivation": ["Où j'en suis ?", "Quelle est ma prochaine séance ?"],
     "next": ["Comment s'échauffer ?", "Je suis fatigué"],
     "progress": ["Quelle est ma prochaine séance ?", "Je manque de motivation"],
+    "weight": ["Où j'en suis ?", "Quelle est ma prochaine séance ?"],
     "food": ["Comment mieux dormir ?", "Où j'en suis ?"],
     "sleep": ["Comment s'échauffer ?", "Quelle est ma prochaine séance ?"],
     "warmup": ["Quelle est ma prochaine séance ?", "Comment bien récupérer ?"],
@@ -239,6 +251,28 @@ SUGGEST = {
     "hello": ["Quelle est ma prochaine séance ?", "Où j'en suis ?", "Je suis fatigué"],
     "default": ["Quelle est ma prochaine séance ?", "Où j'en suis ?", "Je manque de motivation"],
 }
+
+
+def _weight_reply(g):
+    if g is None:
+        return ("Vous n'avez pas encore d'objectif de poids. Indiquez votre poids actuel, le poids visé et la durée dans votre profil sportif : "
+                "je suivrai votre courbe et je vous dirai si le rythme est réaliste. Mangez simplement : des repas réguliers, "
+                "des légumes, des protéines, de l'eau, et évitez les régimes stricts.")
+    parts = [f"Vous êtes à {weightgoal.fmt(g['current_weight'])} kg pour un objectif de {weightgoal.fmt(g['target_weight'])} kg : "
+             f"{g['progress_percent']} % du chemin fait, il reste {weightgoal.fmt(g['remaining_kg'])} kg."]
+    if g["status"] in ("fast", "too_fast"):
+        parts.append(f"Le rythme prévu ({weightgoal.fmt(g['kg_per_week'])} kg par semaine) est exigeant : visez plutôt ≈{g['suggested_weeks']} semaines, "
+                     "ça se tient mieux et on garde le muscle.")
+    elif g["status"] == "low_bmi":
+        parts.append("Ce poids visé est bas pour votre taille : parlez-en à un médecin ou à un diététicien.")
+    elif g["status"] == "no_deadline":
+        parts.append("Fixez une durée réaliste et je vous dirai si le rythme est tenable.")
+    else:
+        parts.append("Le rythme est réaliste : continuez, sans régime strict.")
+    if g["on_track"] is False:
+        parts.append("Vous êtes un peu derrière la courbe : pas de panique, restez régulier.")
+    parts.append("Le sport, le sommeil et des repas simples font la différence.")
+    return " ".join(parts)
 
 
 def rules_reply(user, message, intent=None):
@@ -252,6 +286,8 @@ def rules_reply(user, message, intent=None):
     if intent == "pain":
         reply = ("Arrêtez l'exercice maintenant. Une douleur, un vertige ou un malaise ne se « traversent » pas : reposez-vous, "
                  "et si ça persiste, demandez l'avis d'un médecin avant de reprendre. Je ne peux pas faire de diagnostic.")
+    elif intent == "weight":
+        reply = _weight_reply(weightgoal.load_goal(user))
     elif plan is None and intent in ("tired", "next", "progress", "motivation"):
         reply = ("Vous n'avez pas encore de programme. Remplissez votre profil sportif (objectif, niveau, temps libre) "
                  "et je prépare vos 4 semaines.")
@@ -339,7 +375,7 @@ def chat(user, message, history=None):
     message = message.strip()
     history = clean_history(history)
     intent = detect_intent(message)
-    if intent != "pain" and ai.is_configured():           # sécurité d'abord : la douleur a toujours la réponse prudente
+    if intent not in ("pain", "weight") and ai.is_configured():           # sécurité d'abord : la douleur a toujours la réponse prudente
         try:
             checked = _valid_ai(ai.generate_json(build_prompt(context(user), history, message), timeout=20))
         except ai.AIError:

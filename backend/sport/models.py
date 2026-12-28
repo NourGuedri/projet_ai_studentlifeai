@@ -26,6 +26,11 @@ class SportProfile(models.Model):
     gender = models.CharField(max_length=6, choices=GENDERS, blank=True, default="")
     weight_kg = models.FloatField(null=True, blank=True)
     height_cm = models.PositiveSmallIntegerField(null=True, blank=True)
+    # Objectif de poids (facultatif) : « je pèse 77 kg, je veux 67 kg en 9 semaines »
+    target_weight_kg = models.FloatField(null=True, blank=True)
+    target_weeks = models.PositiveSmallIntegerField(null=True, blank=True)
+    target_start = models.DateField(null=True, blank=True)                   # début de l'objectif (posé automatiquement)
+    target_start_weight = models.FloatField(null=True, blank=True)           # poids au début de l'objectif (posé automatiquement)
     available_days = models.JSONField(default=list, blank=True)              # 0 = lundi … 6 = dimanche
     # Nombre de jours d'entraînement voulu par semaine (2 à 5). Vide = l'IA choisit.
     days_per_week = models.PositiveSmallIntegerField(null=True, blank=True)
@@ -106,3 +111,20 @@ class Session(models.Model):
 
     def __str__(self):
         return f"{self.date} — {self.title}"
+
+
+class WeightEntry(models.Model):
+    """Une pesée de l'étudiant : sert à tracer la courbe de poids et à suivre l'objectif."""
+
+    student = models.ForeignKey(User, on_delete=models.CASCADE, related_name="weight_entries")
+    date = models.DateField()
+    weight_kg = models.FloatField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["date", "id"]
+        unique_together = [("student", "date")]
+        verbose_name = "pesée"
+
+    def __str__(self):
+        return f"{self.date} — {self.weight_kg} kg"

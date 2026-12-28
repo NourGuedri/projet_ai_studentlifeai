@@ -4,6 +4,7 @@ from rest_framework.response import Response
 
 from .models import Notification
 from .serializers import NotificationSerializer
+from .services import run_reminders
 
 MAX_LIST = 100
 
@@ -17,6 +18,7 @@ class NotificationViewSet(mixins.ListModelMixin, mixins.DestroyModelMixin, views
         return Notification.objects.filter(user=self.request.user)
 
     def list(self, request, *args, **kwargs):
+        run_reminders(request.user)
         qs = self.get_queryset()
         if request.query_params.get("unread") == "1":
             qs = qs.filter(is_read=False)
@@ -24,6 +26,7 @@ class NotificationViewSet(mixins.ListModelMixin, mixins.DestroyModelMixin, views
 
     @action(detail=False, methods=["get"], url_path="unread-count")
     def unread_count(self, request):
+        run_reminders(request.user)
         return Response({"count": self.get_queryset().filter(is_read=False).count()})
 
     @action(detail=False, methods=["post"], url_path="read-all")
