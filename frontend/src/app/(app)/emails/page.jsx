@@ -80,7 +80,8 @@ function GmailPanel({ onSynced }) {
     const data = await api.post("/mails/gmail/sync/");
     setStatus(data);
     setNotice(data.imported === 0 ? "Aucun nouvel e-mail dans votre boîte de réception."
-      : `${data.imported} e-mail${data.imported > 1 ? "s importés" : " importé"} depuis Gmail.`);
+      : `${data.imported} e-mail${data.imported > 1 ? "s importés" : " importé"} depuis Gmail`
+        + (data.classified ? `, ${data.classified} analysé${data.classified > 1 ? "s" : ""} automatiquement.` : "."));
     await onSynced();
   });
   const disconnect = () => run("disconnect", async () => {

@@ -320,6 +320,30 @@ class GmailTests(APITestCase):
         # Messages already imported are not downloaded again.
         self.assertEqual(self.google.count("/messages/g1"), 1)
 
+    def test_sync_classifies_new_emails(self):
+        self.connect()
+        result = {"is_important": True, "reason": "Échéance du rapport."}
+        with patch("common.ai.generate_json", return_value=result) as generate:
+            response = self.client.post("/api/mails/gmail/sync/")
+        self.assertEqual((response.data["imported"], response.data["classified"]), (2, 2))
+        self.assertEqual(generate.call_count, 2)
+        email = EmailMessage.objects.get(gmail_id="g1")
+        self.assertEqual((email.is_important, email.importance_reason), (True, "Échéance du rapport."))
+        self.assertEqual(len(self.client.get("/api/mails/?important=true").data), 2)
+        # Already analysed e-mails are not sent to the AI again.
+        with patch("common.ai.generate_json", return_value=result) as generate:
+            self.assertEqual(self.client.post("/api/mails/gmail/sync/").data["classified"], 0)
+        generate.assert_not_called()
+
+    def test_sync_keeps_emails_when_ai_unavailable(self):
+        self.connect()
+        with patch("common.ai.generate_json", side_effect=ai.AIError("HTTP 429")) as generate:
+            response = self.client.post("/api/mails/gmail/sync/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual((response.data["imported"], response.data["classified"]), (2, 0))
+        self.assertEqual(generate.call_count, 1)  # stops at the first error (quota)
+        self.assertTrue(all(e.is_important is None for e in EmailMessage.objects.filter(owner=self.user)))
+
     @override_settings(GMAIL_SYNC_LIMIT=1)
     def test_sync_limit(self):
         self.connect()

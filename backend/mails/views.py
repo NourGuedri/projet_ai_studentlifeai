@@ -133,6 +133,21 @@ class GmailCallbackView(APIView):
         return back("connected")
 
 
+def _classify_new(user):
+    """Importance of the Gmail e-mails not analysed yet, right after a synchronisation (one AI call per e-mail).
+    Stops at the first AI error (quota, no key): the e-mails stay imported and can still be classified by hand."""
+    classified = 0
+    pending = EmailMessage.objects.filter(owner=user, source=EmailMessage.SOURCE_GMAIL, is_important__isnull=True)
+    for email in pending.order_by("-received_at")[: settings.GMAIL_SYNC_LIMIT]:
+        try:
+            email.is_important, email.importance_reason = services.classify(email)
+        except ai.AIError:
+            break
+        email.save(update_fields=["is_important", "importance_reason"])
+        classified += 1
+    return classified
+
+
 class GmailSyncView(APIView):
     def post(self, request):
         def run():
@@ -140,7 +155,8 @@ class GmailSyncView(APIView):
             account = GmailAccount.objects.filter(user=request.user).first()
             if account is None:
                 return Response({"detail": "Connectez d'abord votre compte Gmail."}, status=400)
-            return Response({"imported": gmail.sync(account), **_status(request.user)})
+            imported = gmail.sync(account)
+            return Response({"imported": imported, "classified": _classify_new(request.user), **_status(request.user)})
         return _google_call(run)
 
 
