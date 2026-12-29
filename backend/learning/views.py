@@ -12,7 +12,7 @@ from common import ai
 from common.permissions import IsTeacher, is_teacher
 from common.text import TextExtractionError, extract_text, extract_text_from_bytes
 
-from . import services
+from . import recommender, services
 from .models import Course, Enrollment, Formation, Lesson, LessonMaterial, Quiz, QuizAttempt
 from .serializers import (
     AttemptSerializer,
@@ -210,6 +210,23 @@ class RecommendationsView(APIView):
 
 
 # ------------------------------------------------------------------ formations (US 26)
+def _award_attestation(user, formation, enrollment):
+    """BF47 : une fois toutes les leçons terminées, l'attestation est ajoutée aux certifications du CV (une seule fois)."""
+    from datetime import date
+
+    from profiles.models import Certification, StudentProfile
+
+    total = formation.lessons.count()
+    if not total or enrollment.completed_lessons.count() < total:
+        return
+    profile, _ = StudentProfile.objects.get_or_create(user=user)
+    name = f"Attestation de réussite : {formation.title}"[:150]
+    Certification.objects.get_or_create(
+        profile=profile, name=name,
+        defaults={"issuer": f"Plateforme — {formation.teacher.get_full_name() or formation.teacher.email}"[:150], "issue_date": date.today()},
+    )
+
+
 class FormationViewSet(viewsets.ModelViewSet):
     serializer_class = FormationSerializer
 
@@ -226,6 +243,30 @@ class FormationViewSet(viewsets.ModelViewSet):
         if self.request.query_params.get("mine") and is_teacher(user):
             return qs.filter(teacher=user)
         return qs.filter(Q(is_published=True) | Q(teacher=user))
+
+    def list(self, request, *args, **kwargs):
+        params = request.query_params
+        query, category, level = params.get("search", "").strip(), params.get("category", "").strip(), params.get("level", "").strip()
+        if not (query or category or level):
+            return super().list(request, *args, **kwargs)
+        found = recommender.search(self.get_queryset(), query, category, level)
+        return Response(self.get_serializer(found, many=True).data)
+
+    @action(detail=False, methods=["get"])
+    def categories(self, request):
+        cats = self.get_queryset().exclude(category="").values_list("category", flat=True).distinct()
+        return Response(sorted(set(cats), key=str.lower))
+
+    @action(detail=False, methods=["get"])
+    def recommended(self, request):
+        """Formations conseillées d'après les cours, quiz, compétences, certifications et projets (BF46)."""
+        results, has_signals = recommender.recommend(request.user)
+        data = []
+        for item in results:
+            row = dict(self.get_serializer(item["formation"]).data)
+            row.update({"match": item["score"], "reasons": item["reasons"], "kinds": item["kinds"]})
+            data.append(row)
+        return Response({"personalized": has_signals, "ai_generated": False, "results": data})
 
     def perform_create(self, serializer):
         serializer.save(teacher=self.request.user)
@@ -247,6 +288,7 @@ class FormationViewSet(viewsets.ModelViewSet):
             enrollment.completed_lessons.remove(lesson)
         else:
             enrollment.completed_lessons.add(lesson)
+            _award_attestation(request.user, formation, enrollment)
         return Response(self.get_serializer(formation).data)
 
 
