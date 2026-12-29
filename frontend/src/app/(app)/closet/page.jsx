@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import ClothingForm from "@/components/ClothingForm";
 import { Alert, Badge, Button, Card, EmptyState, Loading, PageHeader, btnClass, cx } from "@/components/ui";
 import { api } from "@/lib/api";
+import { typeLabel } from "@/lib/labels";
 
 export default function ClosetPage() {
   const [options, setOptions] = useState(null);
@@ -22,7 +23,7 @@ export default function ClosetPage() {
   useEffect(() => { load(); }, [load]);
 
   async function remove(item) {
-    if (!confirm(`Supprimer « ${item.name || `${item.item_type} ${item.color.toLowerCase()}`} » de votre dressing ?`)) return;
+    if (!confirm(`Supprimer « ${item.name || `${typeLabel(item.item_type)} ${item.color.toLowerCase()}`} » de votre dressing ?`)) return;
     try {
       await api.del(`/closet/items/${item.id}/`);
       await load();
@@ -71,10 +72,10 @@ export default function ClosetPage() {
           {items.map((item) => (
             <li key={item.id}>
               <Card className="flex h-full flex-col overflow-hidden !p-0">
-                <img src={item.image} alt={`${item.item_type} ${item.color.toLowerCase()}`} loading="lazy"
+                <img src={item.image} alt={`${typeLabel(item.item_type)} ${item.color.toLowerCase()}`} loading="lazy"
                   className="aspect-square w-full bg-brand-50 object-cover" />
                 <div className="flex flex-1 flex-col gap-2 p-3">
-                  <p className="truncate font-medium">{item.name || item.item_type}</p>
+                  <p className="truncate font-medium">{item.name || typeLabel(item.item_type)}</p>
                   <div className="flex flex-wrap gap-1.5">
                     <Badge>{item.color}</Badge>
                     <Badge tone="green">{item.style}</Badge>

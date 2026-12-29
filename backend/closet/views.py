@@ -12,6 +12,22 @@ from .weather import WeatherError, get_weather
 DEFAULT_CITY = "Tunis"
 
 
+def _coordinates(params):
+    """(lat, lon) arrondis à 3 décimales, None si absents ; lève ValueError si invalides ou incomplets."""
+    lat, lon = params.get("lat"), params.get("lon")
+    if lat is None and lon is None:
+        return None
+    if lat is None or lon is None:
+        raise ValueError("Les coordonnées doivent comporter une latitude ET une longitude.")
+    try:
+        lat, lon = float(lat), float(lon)
+    except ValueError:
+        raise ValueError("Coordonnées invalides.") from None
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180):      # écarte aussi NaN et l'infini
+        raise ValueError("Coordonnées hors limites.")
+    return round(lat, 3), round(lon, 3)
+
+
 class ClothingItemViewSet(viewsets.ModelViewSet):
     """Garde-robe de l'étudiant connecté. L'IA propose, l'étudiant valide et peut corriger."""
 
@@ -53,22 +69,37 @@ class ClothingItemViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=["get"])
     def outfit(self, request):
-        """Tenue du jour selon la météo (US 38). ?city=Tunis&style=Casual&seed=42"""
-        profile = getattr(request.user, "profile", None)
-        city = (request.query_params.get("city") or getattr(profile, "city", "") or DEFAULT_CITY).strip()
+        """Tenue du jour (US 38). ?city=Tunis | ?lat=36.8&lon=10.18  &style=Casual  &seed=42  &relaxed=1
+
+        La position peut venir d'un nom de ville ou de coordonnées (GPS, carte) ; les coordonnées ne sont jamais
+        enregistrées. `relaxed=1` autorise des pièces d'un autre style que celui demandé."""
         style = request.query_params.get("style") or None
         if style and style not in labels.STYLES:
             return Response({"detail": "Style inconnu."}, status=400)
         try:
-            weather = get_weather(city)
+            coordinates = _coordinates(request.query_params)
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=400)
+        try:
+            if coordinates:
+                weather = get_weather(None, lat=coordinates[0], lon=coordinates[1])
+            else:
+                profile = getattr(request.user, "profile", None)
+                city = (request.query_params.get("city") or getattr(profile, "city", "") or DEFAULT_CITY).strip()
+                weather = get_weather(city)
         except WeatherError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_502_BAD_GATEWAY)
 
-        result = outfit.recommend(list(self.get_queryset()), weather, style, request.query_params.get("seed"))
+        relaxed = request.query_params.get("relaxed") in ("1", "true")
+        result = outfit.recommend(list(self.get_queryset()), weather, style, request.query_params.get("seed"),
+                                  strict=not relaxed)
         return Response({
             "weather": weather,
             "items": self.get_serializer(result["items"], many=True).data,
             "advice": result["advice"],
             "missing": result["missing"],
+            "style": style,
+            "strict": bool(style) and not relaxed,
+            "style_gaps": result["style_gaps"],     # catégories où le style demandé n'a aucune pièce
             "generated": True,   # suggestion automatique, clairement identifiée (exigence 8.5)
         })

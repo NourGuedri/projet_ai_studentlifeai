@@ -53,3 +53,17 @@ LIGHT_BOTTOMS = {"Short", "Jupe"}                       # trop léger quand il f
 OPEN_SHOES = {"Sandales", "Talons", "Ballerines"}       # à éviter sous la pluie / par temps frais
 JACKET_TYPES = {"Veste"}
 KNIT_TYPES = {"Pull", "Sweat"}
+
+# ---- règles de style (tenue du jour) : le style demandé est un FILTRE, pas une simple préférence
+# Un vêtement dont le style enregistré (validé par l'étudiante) est celui demandé convient toujours.
+# Sinon il faut que son style soit compatible ET que son type ne soit pas incongru pour ce style.
+STYLE_COMPATIBLE = {
+    "Sport": {"Sport", "Casual"},
+    "Formel": {"Formel", "Casual"},
+    "Casual": {"Casual", "Sport", "Formel"},
+}
+STYLE_BLOCKED_TYPES = {
+    "Sport": {"Chemise", "Pantalon", "Jupe", "Robe", "Jean", "Talons", "Ballerines", "Sandales", "Chaussures casual"},
+    "Formel": {"T-shirt", "Sweat", "Jogging", "Short", "Jean", "Baskets", "Sandales"},
+    "Casual": set(),
+}

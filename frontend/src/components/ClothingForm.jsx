@@ -1,6 +1,7 @@
 "use client";
 import { Alert, Badge, Button, Card, Field, Input, Select } from "@/components/ui";
 import { api } from "@/lib/api";
+import { typeLabel } from "@/lib/labels";
 import { useEffect, useState } from "react";
 
 /**
@@ -114,7 +115,7 @@ export default function ClothingForm({ options, item, onSaved, onCancel }) {
               <option value="">Choisir…</option>
               {options.categories.map((c) => (
                 <optgroup key={c.value} label={c.label}>
-                  {options.types[c.value].map((t) => <option key={t} value={t}>{t}</option>)}
+                  {options.types[c.value].map((t) => <option key={t} value={t}>{typeLabel(t)}</option>)}
                 </optgroup>
               ))}
             </Select>
