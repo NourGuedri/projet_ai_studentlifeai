@@ -144,6 +144,7 @@ export function EmptyState({ title, text, action }) {
 }
 
 const ICONS = {
+  calendar: ["M4 6h16v15H4z", "M4 10h16M8 3v4M16 3v4"],
   home: ["M3 11l9-8 9 8v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1V11z"],
   user: ["M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8z", "M20 21a8 8 0 0 0-16 0"],
   file: ["M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5z", "M14 3v5h5"],

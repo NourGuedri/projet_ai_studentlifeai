@@ -15,7 +15,7 @@ urlpatterns = [
     path("api/mails/", include("mails.urls")),
     path("api/closet/", include("closet.urls")),
     path("api/student-performance/", include("student_performance.urls")),
-
+    path("api/planning/", include("planning.urls")),
 ]
 if settings.DEBUG:
     urlpatterns.append(re_path(r"^media/(?P<path>.*)$", serve_media))

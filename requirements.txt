@@ -15,3 +15,8 @@ pillow>=10.0   # photos de la garde-robe (ImageField)
 
 # Optionnel : détection automatique des vêtements (module closet). Voir backend/closet/README.md
 # -r backend/closet/ml/requirements-ml.txt
+# Import de fichiers PDF, Excel et images dans le module Planning
+PyMuPDF==1.28.2
+openpyxl==3.1.5
+rapidocr-onnxruntime==1.4.4
+numpy==2.2.6

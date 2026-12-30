@@ -22,6 +22,7 @@ const NAV = [
   { group: "Vie quotidienne", roles: ["student"] },
   { href: "/closet", label: "Mon dressing", icon: "shirt", roles: ["student"] },
   { href: "/closet/outfit", label: "Tenue du jour", icon: "sun", roles: ["student"] },
+  { href: "/planning", label: "Planning", icon: "calendar", roles: ["student"] },
     { group: "Réunions et e-mails", roles: ["student"] },
   { href: "/reunions", label: "Réunions", icon: "mic", roles: ["student"] },
   { href: "/emails", label: "E-mails", icon: "mail", roles: ["student"] },
